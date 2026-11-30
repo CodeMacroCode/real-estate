@@ -28,6 +28,43 @@ interface PublicFooterProps {
   isCustomDomain?: boolean;
 }
 
+function parseHexRgb(hex?: string | null): [number, number, number] | null {
+  if (!hex || typeof hex !== "string") return null;
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (cleaned.length === 3) {
+    const r = parseInt(cleaned[0] + cleaned[0], 16);
+    const g = parseInt(cleaned[1] + cleaned[1], 16);
+    const b = parseInt(cleaned[2] + cleaned[2], 16);
+    return [r, g, b].some(Number.isNaN) ? null : [r, g, b];
+  }
+  if (cleaned.length === 6) {
+    const r = parseInt(cleaned.slice(0, 2), 16);
+    const g = parseInt(cleaned.slice(2, 4), 16);
+    const b = parseInt(cleaned.slice(4, 6), 16);
+    return [r, g, b].some(Number.isNaN) ? null : [r, g, b];
+  }
+  return null;
+}
+
+function getRelativeLuminance([r, g, b]: [number, number, number]): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function getContrastRatio(hexA: string, hexB: string): number {
+  const rgbA = parseHexRgb(hexA);
+  const rgbB = parseHexRgb(hexB);
+  if (!rgbA || !rgbB) return 1;
+  const lumA = getRelativeLuminance(rgbA);
+  const lumB = getRelativeLuminance(rgbB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 export function PublicFooter({
   agencyName,
   agencySlug,
@@ -80,19 +117,44 @@ export function PublicFooter({
 
   const contactAddress = settings?.contact?.address?.trim() || "";
   const contactPhone = settings?.contact?.phone?.trim() || "";
+  const contactAlternatePhone = settings?.contact?.alternatePhone?.trim() || "";
   const contactEmail = settings?.contact?.email?.trim() || "";
   const socialLinks = settings?.socialLinks || {};
   const footerLogo = settings?.footer?.logoUrl || settings?.branding?.logoUrl;
+
+  const footerBgColor = settings?.theme?.deepColor?.trim() || "#0b2d22";
+  const rawPaperColor = settings?.theme?.paperColor?.trim() || "#f6f2ea";
+  const rawAccentColor = settings?.theme?.accentColor?.trim() || "#b5822c";
+  const bgRgb = parseHexRgb(footerBgColor);
+  const isDarkFooter = bgRgb ? getRelativeLuminance(bgRgb) < 0.45 : true;
+
+  const footerTextColor =
+    getContrastRatio(footerBgColor, rawPaperColor) >= 4.5
+      ? rawPaperColor
+      : isDarkFooter
+        ? "#f8fafc"
+        : "#0f172a";
+
+  const footerHeadingColor =
+    getContrastRatio(footerBgColor, rawAccentColor) >= 3.2
+      ? rawAccentColor
+      : isDarkFooter
+        ? "#e2e8f0"
+        : "#1e293b";
 
   return (
     <footer
       id="contact"
       className="text-paper text-xs border-t-2"
-      style={{
-        backgroundColor: "var(--deep-green, #0b2d22)",
-        borderColor: "var(--ink-green, #0e3b2e)",
-        color: "var(--paper, #f6f2ea)",
-      }}
+      style={
+        {
+          backgroundColor: footerBgColor,
+          borderColor: "var(--ink-green, #0e3b2e)",
+          color: footerTextColor,
+          "--paper": footerTextColor,
+          "--brass": footerHeadingColor,
+        } as React.CSSProperties
+      }
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-8">
         {/* 4 Columns (brand blurb, Explore, Localities, Contact) */}
@@ -312,13 +374,18 @@ export function PublicFooter({
                   <span>{contactAddress}</span>
                 </div>
               )}
-              {contactPhone && (
-                <div className="flex items-center gap-2">
+              {(contactPhone || contactAlternatePhone) && (
+                <div className="flex items-start gap-2">
                   <Phone
-                    className="size-3.5 text-brass shrink-0"
+                    className="size-3.5 text-brass shrink-0 mt-0.5"
                     strokeWidth={1.5}
                   />
-                  <span>{contactPhone}</span>
+                  <div className="flex flex-col gap-0.5">
+                    {contactPhone && <span>{contactPhone}</span>}
+                    {contactAlternatePhone && (
+                      <span className="text-paper/80">{contactAlternatePhone}</span>
+                    )}
+                  </div>
                 </div>
               )}
               {contactEmail && (

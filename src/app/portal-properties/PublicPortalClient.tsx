@@ -17,6 +17,7 @@ import { SanitizedPublicProperty } from "@/services/publicPortalService";
 import { PropertyCard } from "@/components/property/PropertyCard";
 import { PropertyInquiryModal } from "@/components/property/PropertyInquiryModal";
 import { InteractiveFloorMapViewer } from "@/components/property/InteractiveFloorMapViewer";
+import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
 import { FadeUp } from "@/components/motion";
 import {
   HERO_WHITE_GLASS_STYLE,
@@ -24,6 +25,8 @@ import {
   getHeroCoverRatioOption,
   isHeroLightGlassMode,
 } from "@/lib/websiteHero";
+import { formatPropertyListingPrice } from "@/lib/portalUtils";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 
 interface PublicPortalClientProps {
   initialProperties: SanitizedPublicProperty[];
@@ -396,12 +399,11 @@ export default function PublicPortalClient({
                       Price / Rent
                     </span>
                     <div className="font-serif text-2xl font-bold text-brass mt-0.5">
-                      {featuredItem.transactionType === "Rent" &&
-                      featuredItem.pricing?.monthlyRent
-                        ? `₹ ${featuredItem.pricing.monthlyRent.toLocaleString("en-IN")} / mo`
-                        : featuredItem.pricing?.price
-                          ? `₹ ${(featuredItem.pricing.price >= 10000000 ? featuredItem.pricing.price / 10000000 : featuredItem.pricing.price / 100000).toFixed(2)} ${featuredItem.pricing.price >= 10000000 ? "Cr" : "L"}`
-                          : "Price on Request"}
+                      {formatPropertyListingPrice({
+                        transactionType: featuredItem.transactionType,
+                        pricing: featuredItem.pricing,
+                        areaUnit: featuredItem.areaDetails?.areaUnit,
+                      })}
                     </div>
                     <div className="text-xs text-muted-ink mt-1">
                       ID: {featuredItem.propertyId} &bull;{" "}
@@ -449,12 +451,11 @@ export default function PublicPortalClient({
                       {sideItem.location?.address || sideItem.location?.city}
                     </p>
                     <div className="font-serif text-base font-bold text-brass mt-2">
-                      {sideItem.transactionType === "Rent" &&
-                      sideItem.pricing?.monthlyRent
-                        ? `₹ ${sideItem.pricing.monthlyRent.toLocaleString("en-IN")} / mo`
-                        : sideItem.pricing?.price
-                          ? `₹ ${(sideItem.pricing.price >= 10000000 ? sideItem.pricing.price / 10000000 : sideItem.pricing.price / 100000).toFixed(2)} ${sideItem.pricing.price >= 10000000 ? "Cr" : "L"}`
-                          : "Price on Request"}
+                      {formatPropertyListingPrice({
+                        transactionType: sideItem.transactionType,
+                        pricing: sideItem.pricing,
+                        areaUnit: sideItem.areaDetails?.areaUnit,
+                      })}
                     </div>
                   </div>
                   <Link
@@ -723,6 +724,23 @@ export default function PublicPortalClient({
         </section>
       )}
 
+      {/* Social Media / Video Walkthrough Showcase */}
+      <SocialMediaShowcase
+        items={initialProperties.flatMap((p) =>
+          normalizeSocialMediaUrls(
+            p.media?.socialMediaUrls,
+            p.media?.socialMediaUrl,
+          ).map((url, idx) => ({
+            id: `${p.id}-social-${idx}`,
+            title: p.title,
+            subtitle: `${p.location?.city || ""}${p.propertyType ? ` • ${p.propertyType.replace(/_/g, " ")}` : ""}`,
+            socialMediaUrl: url,
+            fallbackImageUrl: p.media?.featuredImage || p.media?.images?.[0],
+          })),
+        )}
+        channelUrl={agencyBranding?.settings?.socialLinks?.youtube}
+      />
+
       {/* Inquiry Modal */}
       <PropertyInquiryModal
         isOpen={Boolean(inquiryProperty)}
@@ -734,6 +752,7 @@ export default function PublicPortalClient({
                 title: inquiryProperty.title,
                 propertyId: inquiryProperty.propertyId || "PROP-NAG",
                 location: inquiryProperty.location,
+                brochureUrl: inquiryProperty.media?.brochureUrl,
               }
             : null
         }

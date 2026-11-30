@@ -14,9 +14,14 @@ import {
 import { PropertyDetailInquiryForm } from "@/components/property/PropertyDetailInquiryForm";
 import { InteractiveFloorMapViewer } from "@/components/property/InteractiveFloorMapViewer";
 import { PropertyOverviewSpecs } from "@/components/property/PropertyOverviewSpecs";
+import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
-import { formatPrice, formatFloorOrdinal } from "@/lib/portalUtils";
+import {
+  formatPropertyListingPrice,
+  formatFloorOrdinal,
+} from "@/lib/portalUtils";
 import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 import { MapPin, ShieldCheck, Check, ArrowLeft, Building, Navigation, ExternalLink } from "lucide-react";
 
@@ -136,10 +141,11 @@ export default async function PublicPropertyDetailPage({
     ? `/portal-properties?adminId=${targetAdminId}`
     : "/portal-properties";
 
-  const displayPrice =
-    property.transactionType === "Rent" && property.pricing?.monthlyRent
-      ? `₹ ${property.pricing.monthlyRent.toLocaleString("en-IN")} / month`
-      : formatPrice(property.pricing?.price);
+  const displayPrice = formatPropertyListingPrice({
+    transactionType: property.transactionType,
+    pricing: property.pricing,
+    areaUnit: property.areaDetails?.areaUnit,
+  });
 
   const mainImage =
     property.media.featuredImage ||
@@ -430,6 +436,29 @@ export default async function PublicPropertyDetailPage({
                 </div>
               </div>
 
+              {(() => {
+                const socialUrls = normalizeSocialMediaUrls(
+                  property.media?.socialMediaUrls,
+                  property.media?.socialMediaUrl,
+                );
+                if (socialUrls.length === 0) return null;
+                return (
+                  <SocialMediaShowcase
+                    compactSingle={socialUrls.length === 1}
+                    heading="Property Walkthroughs &amp; Social Highlights"
+                    items={socialUrls.map((url, idx) => ({
+                      id: `${property.id}-social-${idx}`,
+                      title: property.title,
+                      subtitle: `${property.location.city} • ${property.propertyType.replace(/_/g, " ")}`,
+                      socialMediaUrl: url,
+                      fallbackImageUrl:
+                        property.media.featuredImage || property.media.images?.[0],
+                    }))}
+                    channelUrl={agencyBranding?.settings?.socialLinks?.youtube}
+                  />
+                );
+              })()}
+
               {/* Amenities as square outlined chips with check icon */}
               {showAmenitiesSection && (
                 <div className="bg-card-white border border-line p-6 space-y-4">
@@ -461,6 +490,7 @@ export default async function PublicPropertyDetailPage({
                 propertyTitle={property.title}
                 propertyCode={property.propertyId}
                 adminId={targetAdminId}
+                brochureUrl={property.media?.brochureUrl}
               />
 
               {/* Geographic Location & Embedded Google Map in Sidebar */}

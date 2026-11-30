@@ -43,6 +43,7 @@ export interface IPropertyDocument extends Document {
   pricing: {
     price?: number;
     pricePerUnitArea?: number;
+    pricingMode?: "overall" | "per_sqft";
     isNegotiable: boolean;
     monthlyRent?: number;
     securityDeposit?: number;
@@ -140,6 +141,10 @@ export interface IPropertyDocument extends Document {
       }>;
     }>;
     documents?: string[];
+    brochureUrl?: string;
+    brochureMimeType?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
   };
 
   // Website Publishing Rules
@@ -242,6 +247,11 @@ const PropertySchema = new Schema<IPropertyDocument>(
     pricing: {
       price: { type: Number },
       pricePerUnitArea: { type: Number },
+      pricingMode: {
+        type: String,
+        enum: ["overall", "per_sqft"],
+        default: "overall",
+      },
       isNegotiable: { type: Boolean, default: false },
       monthlyRent: { type: Number },
       securityDeposit: { type: Number },
@@ -345,6 +355,10 @@ const PropertySchema = new Schema<IPropertyDocument>(
         },
       ],
       documents: [{ type: String }],
+      brochureUrl: { type: String },
+      brochureMimeType: { type: String },
+      socialMediaUrl: { type: String, trim: true },
+      socialMediaUrls: [{ type: String, trim: true }],
     },
 
     publishing: {

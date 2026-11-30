@@ -29,6 +29,8 @@ export interface IProjectDocument extends Document {
     videos?: string[];
     brochureUrl?: string;
     masterPlanUrl?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
   };
   totalUnits: number;
@@ -100,6 +102,8 @@ const ProjectSchema = new Schema<IProjectDocument>(
       videos: [{ type: String }],
       brochureUrl: { type: String },
       masterPlanUrl: { type: String },
+      socialMediaUrl: { type: String, trim: true },
+      socialMediaUrls: [{ type: String, trim: true }],
       floorPlans: [
         {
           title: { type: String, required: true },

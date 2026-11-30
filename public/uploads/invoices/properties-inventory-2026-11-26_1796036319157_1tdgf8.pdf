@@ -1,0 +1,102 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 3892 >>
+stream
+0.118 0.251 0.686 rg 24 531 794 40 re f
+BT /F2 14 Tf 1 1 1 rg 36 549 Td (Real Estate CRM - Properties Inventory Report) Tj ET
+BT /F1 8 Tf 0.85 0.91 1 rg 36 536 Td (Generated: 26/11/2026, 6:41:44 pm | Total Properties: 4 | Filters: All Properties | By: Prasad) Tj ET
+0.118 0.227 0.541 rg 24 495 794 22 re f
+BT /F2 8.5 Tf 1 1 1 rg 28 502 Td (#) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 54 502 Td (Prop ID) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 118 502 Td (Title) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 244 502 Td (Owner) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 340 502 Td (Category) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 414 502 Td (Transaction) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 480 502 Td (Price / Rent ...) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 566 502 Td (City) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 642 502 Td (Area) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 708 502 Td (Status) Tj ET
+BT /F2 8.5 Tf 1 1 1 rg 762 502 Td (Created Date) Tj ET
+0.88 0.91 0.94 RG 0.5 w 24 474 m 818 474 l S
+BT /F1 8 Tf 0.12 0.16 0.23 rg 28 481 Td (1) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 54 481 Td (PROP-2026...) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 118 481 Td (Ashwin Sir Property) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 244 481 Td (Ashiwn Makan) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 340 481 Td (Residential) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 414 481 Td (Sale) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 480 481 Td (95,00,000) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 566 481 Td (Bengaluru) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 642 481 Td (1,250 Sq....) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 708 481 Td (Available) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 762 481 Td (23 Nov 2026) Tj ET
+0.969 0.98 0.992 rg 24 453 794 21 re f
+0.88 0.91 0.94 RG 0.5 w 24 453 m 818 453 l S
+BT /F1 8 Tf 0.12 0.16 0.23 rg 28 460 Td (2) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 54 460 Td (PROP-2026...) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 118 460 Td (200 SQFT SHOP AT SHEW...) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 244 460 Td (Ravan) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 340 460 Td (Residential) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 414 460 Td (Sale) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 480 460 Td (80,00,000) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 566 460 Td (NAGPUR) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 642 460 Td (320 Sq. Ft.) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 708 460 Td (Available) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 762 460 Td (14 Nov 2026) Tj ET
+0.88 0.91 0.94 RG 0.5 w 24 432 m 818 432 l S
+BT /F1 8 Tf 0.12 0.16 0.23 rg 28 439 Td (3) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 54 439 Td (PROP-2026...) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 118 439 Td (3BHK FLAT TATA CAPITOL) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 244 439 Td (Ravan) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 340 439 Td (Residential) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 414 439 Td (Sale) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 480 439 Td (27,50,000) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 566 439 Td (NAGPUR) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 642 439 Td (1,250 Sq....) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 708 439 Td (Available) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 762 439 Td (14 Nov 2026) Tj ET
+0.969 0.98 0.992 rg 24 411 794 21 re f
+0.88 0.91 0.94 RG 0.5 w 24 411 m 818 411 l S
+BT /F1 8 Tf 0.12 0.16 0.23 rg 28 418 Td (4) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 54 418 Td (PROP-2026...) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 118 418 Td (royal places) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 244 418 Td (Ravan) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 340 418 Td (Residential) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 414 418 Td (Sale) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 480 418 Td (95,00,000) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 566 418 Td (Bengaluru) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 642 418 Td (1,250 Sq....) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 708 418 Td (Available) Tj ET
+BT /F1 8 Tf 0.12 0.16 0.23 rg 762 418 Td (03 Nov 2026) Tj ET
+BT /F1 8 Tf 0.45 0.5 0.58 rg 24 18 Td (Real Estate CRM | Properties Inventory Report \(26/11/2026, 6:41:44 pm\)) Tj ET
+BT /F1 8 Tf 0.45 0.5 0.58 rg 753 18 Td (Page 1 of 1) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+4394
+%%EOF

@@ -13,6 +13,8 @@ import {
 import { SanitizedPublicProject } from "@/services/publicPortalService";
 import { ProjectCard } from "@/components/project/ProjectCard";
 import { ProjectInquiryModal } from "@/components/project/ProjectInquiryModal";
+import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { appendTenantQuery } from "@/lib/portalUtils";
 
 interface PublicProjectsClientProps {
@@ -28,6 +30,7 @@ interface PublicProjectsClientProps {
     adminId: string;
     agencyName: string;
     agencySlug: string;
+    settings?: any;
   } | null;
 }
 
@@ -159,6 +162,24 @@ export function PublicProjectsClient({
         )}
       </AnimatePresence>
 
+      {/* Social Media / Video Walkthrough Showcase */}
+      <SocialMediaShowcase
+        heading="Project Walkthroughs &amp; Video Highlights"
+        items={initialProjects.flatMap((p) =>
+          normalizeSocialMediaUrls(
+            p.media?.socialMediaUrls,
+            p.media?.socialMediaUrl,
+          ).map((url, idx) => ({
+            id: `${p.id}-social-${idx}`,
+            title: p.name,
+            subtitle: `${p.location?.city || ""}${p.developerName ? ` • ${p.developerName}` : ""}`,
+            socialMediaUrl: url,
+            fallbackImageUrl: p.media?.coverImage || p.media?.images?.[0],
+          })),
+        )}
+        channelUrl={agencyBranding?.settings?.socialLinks?.youtube}
+      />
+
       {/* Inquiry Modal */}
       <ProjectInquiryModal
         isOpen={Boolean(inquiryProject)}
@@ -170,6 +191,7 @@ export function PublicProjectsClient({
                 name: inquiryProject.name,
                 projectCode: inquiryProject.projectId,
                 location: inquiryProject.location,
+                brochureUrl: inquiryProject.media?.brochureUrl,
               }
             : null
         }

@@ -5,6 +5,8 @@ import { Owner } from "@/models/Owner";
 import { Project } from "@/models/Project";
 import { User } from "@/models/User";
 import { MasterOption } from "@/models/MasterOption";
+import { resolveEffectivePropertyCategory } from "@/lib/propertyFormHelpers";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 
 export interface SsrPropertyItem {
   _id: string;
@@ -31,6 +33,7 @@ export interface SsrPropertyItem {
     monthlyRent?: number;
     securityDeposit?: number;
     pricePerUnitArea?: number;
+    pricingMode?: "overall" | "per_sqft";
   };
   areaDetails: {
     carpetArea?: number;
@@ -59,6 +62,10 @@ export interface SsrPropertyItem {
     featuredImage?: string;
     images?: string[];
     floorPlans?: string[];
+    brochureUrl?: string;
+    brochureMimeType?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlanMaps?: Array<{
       floorName: string;
       floorNumber?: number;
@@ -249,7 +256,10 @@ export async function getSsrProperties({
     agencySlug: resolvedAgencySlug || undefined,
     propertyId: doc.propertyId,
     title: doc.title,
-    propertyCategory: doc.propertyCategory,
+    propertyCategory: resolveEffectivePropertyCategory(
+      doc.propertyType,
+      doc.propertyCategory,
+    ),
     propertyType: doc.propertyType,
     transactionType: doc.transactionType,
     listingType: doc.listingType || "Direct",
@@ -277,6 +287,13 @@ export async function getSsrProperties({
       images: Array.isArray(doc.media?.images) ? doc.media.images : [],
       floorPlans: Array.isArray(doc.media?.floorPlans) ? doc.media.floorPlans : [],
       floorPlanMaps: Array.isArray(doc.media?.floorPlanMaps) ? doc.media.floorPlanMaps : [],
+      brochureUrl: doc.media?.brochureUrl || "",
+      brochureMimeType: doc.media?.brochureMimeType || "",
+      socialMediaUrl: doc.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        doc.media?.socialMediaUrls,
+        doc.media?.socialMediaUrl,
+      ),
     },
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
     furnishing: doc.residentialSpecs?.furnishing || "Unfurnished",

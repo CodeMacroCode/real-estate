@@ -32,6 +32,8 @@ export async function GET(
     if (!id) {
       return new NextResponse("File ID required", { status: 400 });
     }
+    const disposition =
+      req.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline";
 
     await connectToDatabase();
     let stored = null;
@@ -60,7 +62,7 @@ export async function GET(
               "Content-Type": mime,
               "Content-Length": buffer.length.toString(),
               "Cache-Control": "public, max-age=31536000, immutable",
-              "Content-Disposition": `inline; filename="${id}"`,
+              "Content-Disposition": `${disposition}; filename="${id}"`,
             },
           });
         }
@@ -80,7 +82,7 @@ export async function GET(
         "Content-Type": stored.mimeType || "application/octet-stream",
         "Content-Length": buffer.length.toString(),
         "Cache-Control": "public, max-age=31536000, immutable",
-        "Content-Disposition": `inline; filename="${stored.fileName}"`,
+        "Content-Disposition": `${disposition}; filename="${stored.fileName}"`,
       },
     });
   } catch (error: any) {

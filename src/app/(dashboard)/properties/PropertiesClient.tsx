@@ -27,11 +27,15 @@ import {
   UserCheck,
   CheckCircle2,
   Loader2,
+  FileText,
 } from "lucide-react";
 import { SsrPropertyItem } from "@/services/propertyService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
+import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
+import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
 import {
   Table,
   TableHeader,
@@ -61,6 +65,7 @@ import {
   PropertyFormValues,
   extractPropertyFormState,
   getExtraSavedAmenities,
+  inferPropertyCategory,
   isAmenitySelected,
   resolveMatchingSelectValue,
   shouldHideResidentialSpecsSection,
@@ -340,7 +345,18 @@ export function PropertiesClient({
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [floorPlans, setFloorPlans] = useState<PropertyFloorPlanItem[]>([]);
+  const [brochureUrl, setBrochureUrl] = useState<string>("");
+  const [brochureMimeType, setBrochureMimeType] = useState<string>("");
+  const [imageUploadProgress, setImageUploadProgress] = useState<number | null>(null);
+  const [floorPlanUploadProgress, setFloorPlanUploadProgress] = useState<number | null>(null);
+  const [brochureUploadProgress, setBrochureUploadProgress] = useState<number | null>(null);
+  const [brochurePreviewModal, setBrochurePreviewModal] = useState<{
+    title: string;
+    url: string;
+    mimeType?: string;
+  } | null>(null);
   const [isUploadingFloorPlan, setIsUploadingFloorPlan] = useState(false);
+  const [isUploadingBrochure, setIsUploadingBrochure] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -530,27 +546,24 @@ export function PropertiesClient({
 
     try {
       setIsUploading(true);
+      setImageUploadProgress(0);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const bodyData = new FormData();
-        bodyData.append("file", file);
-
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: bodyData,
+        const uploaded = await uploadFileWithProgress(file, (pct) => {
+          const overall = Math.round(((i + pct / 100) / files.length) * 100);
+          setImageUploadProgress(overall);
         });
-
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to upload image");
-        if (json.data?.fileUrl) {
-          setUploadedImages((prev) => [...prev, json.data.fileUrl]);
+        if (uploaded.fileUrl) {
+          setUploadedImages((prev) => [...prev, uploaded.fileUrl]);
         }
       }
+      setImageUploadProgress(100);
       toast.success("Image(s) uploaded successfully");
     } catch (err: any) {
       toast.error(err.message || "Failed to upload image");
     } finally {
       setIsUploading(false);
+      setTimeout(() => setImageUploadProgress(null), 600);
       e.target.value = "";
     }
   };
@@ -569,19 +582,14 @@ export function PropertiesClient({
 
     try {
       setIsUploadingFloorPlan(true);
+      setFloorPlanUploadProgress(0);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const bodyData = new FormData();
-        bodyData.append("file", file);
-
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: bodyData,
+        const uploaded = await uploadFileWithProgress(file, (pct) => {
+          const overall = Math.round(((i + pct / 100) / files.length) * 100);
+          setFloorPlanUploadProgress(overall);
         });
-
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to upload floor map");
-        if (json.data?.fileUrl) {
+        if (uploaded.fileUrl) {
           const currentCount = floorPlans.length + i + 1;
           const floorLabel =
             currentCount === 1
@@ -597,17 +605,42 @@ export function PropertiesClient({
             {
               floorName: floorLabel,
               floorNumber: currentCount,
-              planImageUrl: json.data.fileUrl,
+              planImageUrl: uploaded.fileUrl,
               hotspots: [],
             },
           ]);
         }
       }
+      setFloorPlanUploadProgress(100);
       toast.success("Floor map uploaded successfully!");
     } catch (err: any) {
-      toast.error(err.message || "Failed to upload floor plan");
+      toast.error(err.message || "Failed to upload floor map");
     } finally {
       setIsUploadingFloorPlan(false);
+      setTimeout(() => setFloorPlanUploadProgress(null), 600);
+      e.target.value = "";
+    }
+  };
+
+  const handleBrochureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setIsUploadingBrochure(true);
+      setBrochureUploadProgress(0);
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setBrochureUploadProgress(pct);
+      });
+      setBrochureUrl(uploaded.fileUrl);
+      setBrochureMimeType(uploaded.mimeType || file.type || "");
+      setBrochureUploadProgress(100);
+      toast.success("Brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload brochure");
+    } finally {
+      setIsUploadingBrochure(false);
+      setTimeout(() => setBrochureUploadProgress(null), 600);
       e.target.value = "";
     }
   };
@@ -721,9 +754,19 @@ export function PropertiesClient({
             googleMapsEmbedUrl: formData.googleMapsEmbedUrl?.trim() || "",
           },
           pricing: {
-            price:
+            pricingMode:
               formData.transactionType === "Sale"
+                ? formData.pricingMode
+                : "overall",
+            price:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "overall"
                 ? Number(formData.price)
+                : undefined,
+            pricePerUnitArea:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "per_sqft"
+                ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
               formData.transactionType !== "Sale"
@@ -748,6 +791,10 @@ export function PropertiesClient({
             featuredImage: uploadedImages[0] || "",
             images: uploadedImages,
             floorPlanMaps: floorPlans,
+            brochureUrl: brochureUrl || "",
+            brochureMimeType: brochureMimeType || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
           publishing: {
             publishOnWebsite: formData.publishOnWebsite,
@@ -762,6 +809,8 @@ export function PropertiesClient({
       setIsCreateModalOpen(false);
       setUploadedImages([]);
       setFloorPlans([]);
+      setBrochureUrl("");
+      setBrochureMimeType("");
       startTransition(() => {
         router.refresh();
       });
@@ -782,6 +831,8 @@ export function PropertiesClient({
     setUploadedImages([]);
     setExistingImages(initialState.existingImages);
     setFloorPlans(initialState.floorPlans);
+    setBrochureUrl(initialState.brochureUrl);
+    setBrochureMimeType(initialState.brochureMimeType);
     setIsEditModalOpen(true);
 
     setIsLoadingEditData(true);
@@ -832,6 +883,8 @@ export function PropertiesClient({
       setFormData(freshState.formData);
       setExistingImages(freshState.existingImages);
       setFloorPlans(freshState.floorPlans);
+      setBrochureUrl(freshState.brochureUrl);
+      setBrochureMimeType(freshState.brochureMimeType);
     } catch (err) {
       console.error("Failed to fetch latest property for edit:", err);
     } finally {
@@ -864,9 +917,19 @@ export function PropertiesClient({
             googleMapsEmbedUrl: formData.googleMapsEmbedUrl?.trim() || "",
           },
           pricing: {
-            price:
+            pricingMode:
               formData.transactionType === "Sale"
+                ? formData.pricingMode
+                : "overall",
+            price:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "overall"
                 ? Number(formData.price)
+                : undefined,
+            pricePerUnitArea:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "per_sqft"
+                ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
               formData.transactionType !== "Sale"
@@ -891,6 +954,10 @@ export function PropertiesClient({
             featuredImage: allImages[0] || "",
             images: allImages,
             floorPlanMaps: floorPlans,
+            brochureUrl: brochureUrl || "",
+            brochureMimeType: brochureMimeType || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
           publishing: {
             publishOnWebsite: formData.publishOnWebsite,
@@ -908,6 +975,8 @@ export function PropertiesClient({
       setUploadedImages([]);
       setExistingImages([]);
       setFloorPlans([]);
+      setBrochureUrl("");
+      setBrochureMimeType("");
       startTransition(() => {
         router.refresh();
       });
@@ -1416,6 +1485,22 @@ export function PropertiesClient({
                           <FolderLock className="size-3.5 text-emerald-600" />
                           <span>Status / Allocate</span>
                         </button>
+                        {p.media?.brochureUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBrochurePreviewModal({
+                                title: p.title,
+                                url: p.media!.brochureUrl!,
+                                mimeType: p.media?.brochureMimeType,
+                              })
+                            }
+                            className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded transition cursor-pointer"
+                            title="View Property Brochure (Image / PDF)"
+                          >
+                            <FileText className="size-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenDetail(p)}
@@ -1973,15 +2058,24 @@ export function PropertiesClient({
                   <input
                     type="file"
                     multiple
-                    accept="image/png,image/jpeg,image/webp,image/jpg"
+                    accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={handleImageUpload}
                     disabled={isUploading}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                   />
-                  {isUploading && (
-                    <p className="text-[11px] text-blue-600 mt-0.5">
-                      Uploading image(s)...
-                    </p>
+                  {imageUploadProgress !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                        <span>Uploading image(s)...</span>
+                        <span>{imageUploadProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 transition-all duration-150"
+                          style={{ width: `${imageUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
                   {/* Uploaded Images List in Create Modal */}
                   {uploadedImages.length > 0 && (
@@ -2015,6 +2109,85 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {/* Brochure Upload Section (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Property Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{brochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={handleBrochureUpload}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {brochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(brochureUrl, brochureMimeType) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.title || "Property",
+                            url: brochureUrl,
+                            mimeType: brochureMimeType,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrochureUrl("");
+                          setBrochureMimeType("");
+                        }}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Floor Plans & Multi-floor Map Upload Section */}
               <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-100 space-y-3">
                 <div className="flex items-center justify-between">
@@ -2041,10 +2214,19 @@ export function PropertiesClient({
                   </label>
                 </div>
 
-                {isUploadingFloorPlan && (
-                  <p className="text-xs text-blue-600 animate-pulse">
-                    Uploading floor blueprint map...
-                  </p>
+                {floorPlanUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading floor blueprint map...</span>
+                      <span>{floorPlanUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${floorPlanUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {floorPlans.length === 0 ? (
@@ -2136,12 +2318,37 @@ export function PropertiesClient({
                   <SearchSelect
                     value={formData.propertyType}
                     onChange={(val) =>
-                      setFormData({ ...formData, propertyType: val })
+                      setFormData({
+                        ...formData,
+                        propertyType: val,
+                        propertyCategory: inferPropertyCategory(val),
+                      })
                     }
                     placeholder="Search / Select Property Type..."
                     options={propertyTypeSelectOptions}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Property Category *
+                </label>
+                <select
+                  value={formData.propertyCategory}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      propertyCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="Residential">Residential</option>
+                  <option value="Commercial">Commercial</option>
+                  <option value="Land">Land</option>
+                  <option value="Special Investment">Special Investment</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -2189,24 +2396,83 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {formData.transactionType === "Sale" && (
+                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Price Valuation Mode
+                  </span>
+                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "overall" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "overall"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Overall Value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "per_sqft" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "per_sqft"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Per Sq. Ft.
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 {formData.transactionType === "Sale" ? (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Sale Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.price}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          price: Number(e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
+                  formData.pricingMode === "per_sqft" ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Rate per Sq. Ft. (₹ / sq.ft) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 100"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sale Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.price > 0 ? formData.price : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            price: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 9500000"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  )
                 ) : (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2214,13 +2480,15 @@ export function PropertiesClient({
                     </label>
                     <input
                       type="number"
-                      value={formData.monthlyRent}
+                      min={0}
+                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
-                          monthlyRent: Number(e.target.value),
+                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
                         })
                       }
+                      placeholder="e.g. 25000"
                       className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
@@ -2228,21 +2496,44 @@ export function PropertiesClient({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
+                    {formData.transactionType === "Sale" &&
+                    formData.pricingMode === "per_sqft"
+                      ? "Total Area (Sq. Ft.)"
+                      : "Carpet Area (Sq. Ft.)"}
                   </label>
                   <input
                     type="number"
-                    value={formData.carpetArea}
+                    min={0}
+                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        carpetArea: Number(e.target.value),
+                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
                       })
                     }
+                    placeholder="e.g. 1250"
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
+
+              {formData.transactionType === "Sale" &&
+                formData.pricingMode === "per_sqft" && (
+                  <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                    <span>
+                      Website Price Display:{" "}
+                      <strong>
+                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                      </strong>
+                    </span>
+                    <span>
+                      Total Area:{" "}
+                      <strong>
+                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                      </strong>
+                    </span>
+                  </div>
+                )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2306,6 +2597,14 @@ export function PropertiesClient({
                   </div>
                 )}
               </div>
+
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="blue"
+              />
 
               {/* Furnishing, Bedrooms, Bathrooms & Amenities from Master Settings */}
               {!hideResidentialSpecs && renderResidentialSpecsSection("blue")}
@@ -2387,15 +2686,24 @@ export function PropertiesClient({
                   <input
                     type="file"
                     multiple
-                    accept="image/png,image/jpeg,image/webp,image/jpg"
+                    accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={handleImageUpload}
                     disabled={isUploading}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
                   />
-                  {isUploading && (
-                    <p className="text-[11px] text-indigo-600 mt-0.5">
-                      Uploading image(s)...
-                    </p>
+                  {imageUploadProgress !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-700">
+                        <span>Uploading image(s)...</span>
+                        <span>{imageUploadProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-indigo-600 transition-all duration-150"
+                          style={{ width: `${imageUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
                   {/* Existing & Uploaded Images List in Edit Modal */}
                   {(existingImages.length > 0 || uploadedImages.length > 0) && (
@@ -2459,6 +2767,85 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {/* Brochure Upload Section (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Property Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{brochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={handleBrochureUpload}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {brochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(brochureUrl, brochureMimeType) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.title || "Property",
+                            url: brochureUrl,
+                            mimeType: brochureMimeType,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrochureUrl("");
+                          setBrochureMimeType("");
+                        }}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Floor Plans & Multi-floor Map Upload Section */}
               <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-100 space-y-3">
                 <div className="flex items-center justify-between">
@@ -2485,10 +2872,19 @@ export function PropertiesClient({
                   </label>
                 </div>
 
-                {isUploadingFloorPlan && (
-                  <p className="text-xs text-blue-600 animate-pulse">
-                    Uploading floor blueprint map...
-                  </p>
+                {floorPlanUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading floor blueprint map...</span>
+                      <span>{floorPlanUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${floorPlanUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {floorPlans.length === 0 ? (
@@ -2580,12 +2976,37 @@ export function PropertiesClient({
                   <SearchSelect
                     value={formData.propertyType}
                     onChange={(val) =>
-                      setFormData({ ...formData, propertyType: val })
+                      setFormData({
+                        ...formData,
+                        propertyType: val,
+                        propertyCategory: inferPropertyCategory(val),
+                      })
                     }
                     placeholder="Search / Select Property Type..."
                     options={propertyTypeSelectOptions}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Property Category *
+                </label>
+                <select
+                  value={formData.propertyCategory}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      propertyCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="Residential">Residential</option>
+                  <option value="Commercial">Commercial</option>
+                  <option value="Land">Land</option>
+                  <option value="Special Investment">Special Investment</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -2633,24 +3054,83 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {formData.transactionType === "Sale" && (
+                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Price Valuation Mode
+                  </span>
+                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "overall" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "overall"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Overall Value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "per_sqft" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "per_sqft"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Per Sq. Ft.
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 {formData.transactionType === "Sale" ? (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Sale Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.price}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          price: Number(e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
+                  formData.pricingMode === "per_sqft" ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Rate per Sq. Ft. (₹ / sq.ft) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 100"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sale Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.price > 0 ? formData.price : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            price: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 9500000"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  )
                 ) : (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2658,13 +3138,15 @@ export function PropertiesClient({
                     </label>
                     <input
                       type="number"
-                      value={formData.monthlyRent}
+                      min={0}
+                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
-                          monthlyRent: Number(e.target.value),
+                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
                         })
                       }
+                      placeholder="e.g. 25000"
                       className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
@@ -2672,21 +3154,44 @@ export function PropertiesClient({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
+                    {formData.transactionType === "Sale" &&
+                    formData.pricingMode === "per_sqft"
+                      ? "Total Area (Sq. Ft.)"
+                      : "Carpet Area (Sq. Ft.)"}
                   </label>
                   <input
                     type="number"
-                    value={formData.carpetArea}
+                    min={0}
+                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        carpetArea: Number(e.target.value),
+                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
                       })
                     }
+                    placeholder="e.g. 1250"
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
+
+              {formData.transactionType === "Sale" &&
+                formData.pricingMode === "per_sqft" && (
+                  <div className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                    <span>
+                      Website Price Display:{" "}
+                      <strong>
+                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                      </strong>
+                    </span>
+                    <span>
+                      Total Area:{" "}
+                      <strong>
+                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                      </strong>
+                    </span>
+                  </div>
+                )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2749,6 +3254,14 @@ export function PropertiesClient({
                   </div>
                 )}
               </div>
+
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="indigo"
+              />
 
               {/* Furnishing, Bedrooms, Bathrooms & Amenities in Edit Modal */}
               {!hideResidentialSpecs && renderResidentialSpecsSection("indigo")}
@@ -3173,6 +3686,16 @@ export function PropertiesClient({
             </form>
           </div>
         </div>
+      )}
+
+      {brochurePreviewModal && (
+        <BrochurePreviewModal
+          isOpen={Boolean(brochurePreviewModal)}
+          onClose={() => setBrochurePreviewModal(null)}
+          title={brochurePreviewModal.title}
+          brochureUrl={brochurePreviewModal.url}
+          mimeType={brochurePreviewModal.mimeType}
+        />
       )}
     </div>
   );

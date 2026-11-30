@@ -75,10 +75,13 @@ export async function PATCH(
       // Check required public marketing fields
       const hasPrice =
         (property.pricing?.price && property.pricing.price > 0) ||
+        (property.pricing?.pricingMode === "per_sqft" &&
+          property.pricing?.pricePerUnitArea &&
+          property.pricing.pricePerUnitArea > 0) ||
         (property.pricing?.monthlyRent && property.pricing.monthlyRent > 0);
       if (!hasPrice) {
         return errorResponse(
-          "Cannot publish without a valid Sale Price or Monthly Rent.",
+          "Cannot publish without a valid Sale Price, Per Sq. Ft. Rate, or Monthly Rent.",
           400,
         );
       }

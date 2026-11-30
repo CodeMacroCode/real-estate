@@ -13,7 +13,11 @@ import {
   Building2,
 } from "lucide-react";
 import { SanitizedPublicProperty } from "@/services/publicPortalService";
-import { appendTenantQuery, formatPrice, resolvePortalTenant } from "@/lib/portalUtils";
+import {
+  appendTenantQuery,
+  formatPropertyListingPrice,
+  resolvePortalTenant,
+} from "@/lib/portalUtils";
 import { isPlatformHost } from "@/lib/domains/normalize";
 import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 import { motion, useReducedMotion } from "motion/react";
@@ -53,12 +57,15 @@ export function PropertyCard({
   });
   const propertyUrl = appendTenantQuery(`/portal-properties/${slugOrId}`, tenant);
 
-  const displayPrice =
-    property.transactionType === "Rent" && property.pricing?.monthlyRent
-      ? `₹ ${(property.pricing.monthlyRent).toLocaleString("en-IN")}/mo`
-      : formatPrice(property.pricing?.price);
+  const isPerSqFtMode = property.pricing?.pricingMode === "per_sqft";
+  const displayPrice = formatPropertyListingPrice({
+    transactionType: property.transactionType,
+    pricing: property.pricing,
+    areaUnit: property.areaDetails?.areaUnit,
+  });
 
   const calculatePricePerSqFt = () => {
+    if (isPerSqFtMode) return null;
     const area = property.areaDetails?.carpetArea || property.areaDetails?.builtUpArea;
     const price = property.pricing?.price;
     if (area && price && price > 0 && area > 0) {

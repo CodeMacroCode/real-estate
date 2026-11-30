@@ -1,4 +1,6 @@
 import { connectToDatabase } from "@/lib/mongodb/db";
+import { resolveEffectivePropertyCategory } from "@/lib/propertyFormHelpers";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { Property, IPropertyDocument } from "@/models/Property";
 import { Project, IProjectDocument } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
@@ -34,6 +36,7 @@ export interface SanitizedPublicProperty {
   pricing: {
     price?: number;
     pricePerUnitArea?: number;
+    pricingMode?: "overall" | "per_sqft";
     isNegotiable: boolean;
     monthlyRent?: number;
     securityDeposit?: number;
@@ -92,6 +95,10 @@ export interface SanitizedPublicProperty {
     images: string[];
     videos?: string[];
     floorPlans?: string[];
+    brochureUrl?: string;
+    brochureMimeType?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlanMaps?: Array<{
       floorName: string;
       floorNumber?: number;
@@ -152,6 +159,8 @@ export interface SanitizedPublicProject {
     videos?: string[];
     brochureUrl?: string;
     masterPlanUrl?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
   };
   totalUnits: number;
@@ -205,12 +214,17 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
     propertyId: property.propertyId,
     title: property.title,
     slug: property.publishing?.seo?.slug || property.propertyId.toLowerCase(),
-    propertyCategory: property.propertyCategory,
+    propertyCategory: resolveEffectivePropertyCategory(
+      property.propertyType,
+      property.propertyCategory,
+    ),
     propertyType: property.propertyType,
     transactionType: property.transactionType,
     pricing: {
       price: property.pricing?.price,
       pricePerUnitArea: property.pricing?.pricePerUnitArea,
+      pricingMode:
+        property.pricing?.pricingMode === "per_sqft" ? "per_sqft" : "overall",
       isNegotiable: Boolean(property.pricing?.isNegotiable),
       monthlyRent: property.pricing?.monthlyRent,
       securityDeposit: property.pricing?.securityDeposit,
@@ -278,6 +292,13 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
       images: property.media?.images || [],
       videos: property.media?.videos || [],
       floorPlans: property.media?.floorPlans || [],
+      brochureUrl: property.media?.brochureUrl || "",
+      brochureMimeType: property.media?.brochureMimeType || "",
+      socialMediaUrl: property.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        property.media?.socialMediaUrls,
+        property.media?.socialMediaUrl,
+      ),
       floorPlanMaps: (property.media?.floorPlanMaps || []).map((fpm: any) => ({
         floorName: fpm.floorName || "Floor Plan",
         floorNumber: fpm.floorNumber,
@@ -365,6 +386,11 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
       videos: project.media?.videos || [],
       brochureUrl: project.media?.brochureUrl,
       masterPlanUrl: project.media?.masterPlanUrl,
+      socialMediaUrl: project.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        project.media?.socialMediaUrls,
+        project.media?.socialMediaUrl,
+      ),
       floorPlans: project.media?.floorPlans || [],
     },
     totalUnits: project.totalUnits || 0,

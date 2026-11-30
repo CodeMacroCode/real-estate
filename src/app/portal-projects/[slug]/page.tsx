@@ -17,6 +17,8 @@ import {
 } from "@/lib/seo/portalMetadata";
 import { ProjectDetailInquiryForm } from "@/components/project/ProjectDetailInquiryForm";
 import { ProjectMasterPlanViewer } from "@/components/project/ProjectMasterPlanViewer";
+import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { formatPrice } from "@/lib/portalUtils";
@@ -27,6 +29,7 @@ import {
   ArrowLeft,
   Building,
   Phone,
+  ExternalLink,
 } from "lucide-react";
 
 interface PublicProjectDetailPageProps {
@@ -382,6 +385,29 @@ export default async function PublicProjectDetailPage({
                 </div>
               )}
 
+              {(() => {
+                const socialUrls = normalizeSocialMediaUrls(
+                  project.media?.socialMediaUrls,
+                  project.media?.socialMediaUrl,
+                );
+                if (socialUrls.length === 0) return null;
+                return (
+                  <SocialMediaShowcase
+                    compactSingle={socialUrls.length === 1}
+                    heading="Project Walkthroughs &amp; Video Highlights"
+                    items={socialUrls.map((url, idx) => ({
+                      id: `${project.id}-social-${idx}`,
+                      title: project.name,
+                      subtitle: `${project.location?.city || ""} • ${project.developerName}`,
+                      socialMediaUrl: url,
+                      fallbackImageUrl:
+                        project.media.coverImage || project.media.images?.[0],
+                    }))}
+                    channelUrl={agencyBranding?.settings?.socialLinks?.youtube}
+                  />
+                );
+              })()}
+
               {/* Amenities as square outlined chips with check icon */}
               {project.amenities && project.amenities.length > 0 && (
                 <div className="bg-card-white border border-line p-6 space-y-4">
@@ -468,6 +494,7 @@ export default async function PublicProjectDetailPage({
                 adminId={
                   resolvedSearchParams.adminId || project.agency?.adminId
                 }
+                brochureUrl={project.media?.brochureUrl}
               />
             </div>
           </div>

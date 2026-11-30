@@ -1,3 +1,5 @@
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
+
 export interface PropertyFloorPlanItem {
   floorName: string;
   floorNumber?: number;
@@ -22,7 +24,10 @@ export interface PropertyFormValues {
   city: string;
   address: string;
   googleMapsEmbedUrl: string;
+  socialMediaUrls: string[];
   price: number;
+  pricePerUnitArea: number;
+  pricingMode: "overall" | "per_sqft";
   monthlyRent: number;
   carpetArea: number;
   areaUnit: string;
@@ -48,9 +53,12 @@ export const DEFAULT_PROPERTY_FORM_DATA: PropertyFormValues = {
   city: "Bengaluru",
   address: "",
   googleMapsEmbedUrl: "",
-  price: 9500000,
+  socialMediaUrls: [],
+  price: 0,
+  pricePerUnitArea: 0,
+  pricingMode: "overall",
   monthlyRent: 0,
-  carpetArea: 1250,
+  carpetArea: 0,
   areaUnit: "Sq. Ft.",
   bedrooms: 3,
   bathrooms: 2,
@@ -87,6 +95,110 @@ const NON_RESIDENTIAL_PROPERTY_TYPE_SLUGS = new Set([
   "income_generating_property",
   "income_generating",
 ]);
+
+const COMMERCIAL_TOKENS = new Set([
+  "retailshop",
+  "retailshopshowroom",
+  "showroom",
+  "commercialoffice",
+  "officespace",
+  "office",
+  "warehouse",
+  "warehousegodown",
+  "godown",
+  "industrialproperty",
+  "industrial",
+  "commercial",
+]);
+
+const LAND_TOKENS = new Set([
+  "commercialland",
+  "agriculturalland",
+  "agriculturallandfarm",
+  "agricultureland",
+  "agriculturelandfarm",
+  "farmland",
+  "farm",
+  "naplot",
+  "residentialplot",
+  "plot",
+  "land",
+]);
+
+const SPECIAL_INVESTMENT_TOKENS = new Set([
+  "preleasedcommercial",
+  "preleased",
+  "incomegeneratingproperty",
+  "incomegenerating",
+]);
+
+export type InferredPropertyCategory =
+  | "Residential"
+  | "Commercial"
+  | "Land"
+  | "Special Investment";
+
+/**
+ * Infers the PropertyCategory from a Property Type slug or label.
+ */
+export function inferPropertyCategory(
+  propertyType?: string | null,
+): InferredPropertyCategory {
+  if (!propertyType || typeof propertyType !== "string") return "Residential";
+  const token = normalizeToken(propertyType);
+  if (!token) return "Residential";
+
+  if (
+    SPECIAL_INVESTMENT_TOKENS.has(token) ||
+    token.includes("preleased") ||
+    token.includes("incomegenerating")
+  ) {
+    return "Special Investment";
+  }
+  if (
+    LAND_TOKENS.has(token) ||
+    token.includes("plot") ||
+    token.includes("land") ||
+    token.includes("farm")
+  ) {
+    return "Land";
+  }
+  if (
+    COMMERCIAL_TOKENS.has(token) ||
+    token.includes("retail") ||
+    token.includes("showroom") ||
+    token.includes("office") ||
+    token.includes("warehouse") ||
+    token.includes("godown") ||
+    token.includes("industrial") ||
+    token.includes("commercial")
+  ) {
+    return "Commercial";
+  }
+  return "Residential";
+}
+
+/**
+ * Resolves the effective category, correcting legacy records that were saved
+ * with the default "Residential" category despite having a Commercial/Land type.
+ */
+export function resolveEffectivePropertyCategory(
+  propertyType?: string | null,
+  savedCategory?: string | null,
+): InferredPropertyCategory {
+  const inferred = inferPropertyCategory(propertyType);
+  if (!savedCategory || savedCategory === "Residential") {
+    return inferred;
+  }
+  if (
+    savedCategory === "Commercial" ||
+    savedCategory === "Land" ||
+    savedCategory === "Special Investment"
+  ) {
+    return savedCategory;
+  }
+  return inferred;
+}
 
 /**
  * Returns true for commercial, industrial, warehouse, land/NA plot, and
@@ -206,6 +318,8 @@ export function extractPropertyFormState(
   selectedOwnerLabel: string;
   existingImages: string[];
   floorPlans: PropertyFloorPlanItem[];
+  brochureUrl: string;
+  brochureMimeType: string;
 } {
   const ownerObj =
     raw.owner && typeof raw.owner === "object"
@@ -243,7 +357,10 @@ export function extractPropertyFormState(
 
   const formData: PropertyFormValues = {
     title: typeof raw.title === "string" ? raw.title : "",
-    propertyCategory: raw.propertyCategory || "Residential",
+    propertyCategory: resolveEffectivePropertyCategory(
+      raw.propertyType || "apartment",
+      raw.propertyCategory,
+    ),
     propertyType: raw.propertyType || "apartment",
     transactionType: raw.transactionType || "Sale",
     status: raw.status || "Available",
@@ -251,7 +368,14 @@ export function extractPropertyFormState(
     city: raw.location?.city || "Bengaluru",
     address: raw.location?.address || "",
     googleMapsEmbedUrl: raw.location?.googleMapsEmbedUrl || "",
+    socialMediaUrls: normalizeSocialMediaUrls(
+      raw.media?.socialMediaUrls,
+      raw.media?.socialMediaUrl,
+    ),
     price: toFiniteNumber(raw.pricing?.price, 0),
+    pricePerUnitArea: toFiniteNumber(raw.pricing?.pricePerUnitArea, 0),
+    pricingMode:
+      raw.pricing?.pricingMode === "per_sqft" ? "per_sqft" : "overall",
     monthlyRent: toFiniteNumber(raw.pricing?.monthlyRent, 0),
     carpetArea: toFiniteNumber(raw.areaDetails?.carpetArea, 0),
     areaUnit: raw.areaDetails?.areaUnit || "Sq. Ft.",
@@ -273,5 +397,8 @@ export function extractPropertyFormState(
     floorPlans: Array.isArray(raw.media?.floorPlanMaps)
       ? raw.media.floorPlanMaps
       : [],
+    brochureUrl: typeof raw.media?.brochureUrl === "string" ? raw.media.brochureUrl : "",
+    brochureMimeType:
+      typeof raw.media?.brochureMimeType === "string" ? raw.media.brochureMimeType : "",
   };
 }

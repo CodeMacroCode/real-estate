@@ -3,6 +3,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project, IProjectDocument } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
 import { User } from "@/models/User";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 
 export interface SsrProjectItem {
   _id: string;
@@ -32,6 +33,9 @@ export interface SsrProjectItem {
   amenities?: string[];
   coverImage?: string;
   images?: string[];
+  brochureUrl?: string;
+  socialMediaUrl?: string;
+  socialMediaUrls?: string[];
   slug?: string;
   towersCount?: number;
   createdAt: string;
@@ -207,6 +211,12 @@ export async function getSsrProjects({
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
     coverImage: doc.media?.coverImage || "",
     images: Array.isArray(doc.media?.images) ? doc.media.images : [],
+    brochureUrl: doc.media?.brochureUrl || "",
+    socialMediaUrl: doc.media?.socialMediaUrl || "",
+    socialMediaUrls: normalizeSocialMediaUrls(
+      doc.media?.socialMediaUrls,
+      doc.media?.socialMediaUrl,
+    ),
     slug: doc.seo?.slug || doc.projectId?.toLowerCase(),
     createdAt: doc.createdAt?.toISOString?.() || new Date().toISOString(),
     updatedAt: doc.updatedAt?.toISOString?.() || new Date().toISOString(),

@@ -29,11 +29,16 @@ import {
   X,
   ChevronLeft,
   Loader2,
+  FileText,
 } from "lucide-react";
 import { SsrProjectItem } from "@/services/projectService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
+import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
+import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import {
   Table,
   TableHeader,
@@ -181,6 +186,7 @@ export function ProjectsClient({
     city: "Bengaluru",
     address: "",
     googleMapsEmbedUrl: "",
+    socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
     furnishing: "Unfurnished",
@@ -203,6 +209,7 @@ export function ProjectsClient({
     city: "Bengaluru",
     address: "",
     googleMapsEmbedUrl: "",
+    socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
     furnishing: "Unfurnished",
@@ -212,6 +219,18 @@ export function ProjectsClient({
   const [editCoverImage, setEditCoverImage] = useState<string>("");
   const [editProjectImages, setEditProjectImages] = useState<string[]>([]);
   const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
+  const [uploadedBrochureUrl, setUploadedBrochureUrl] = useState<string>("");
+  const [editBrochureUrl, setEditBrochureUrl] = useState<string>("");
+  const [imageUploadProgress, setImageUploadProgress] = useState<number | null>(null);
+  const [editImageUploadProgress, setEditImageUploadProgress] = useState<number | null>(null);
+  const [brochureUploadProgress, setBrochureUploadProgress] = useState<number | null>(null);
+  const [editBrochureUploadProgress, setEditBrochureUploadProgress] = useState<number | null>(null);
+  const [isUploadingBrochure, setIsUploadingBrochure] = useState(false);
+  const [isUploadingEditBrochure, setIsUploadingEditBrochure] = useState(false);
+  const [brochurePreviewModal, setBrochurePreviewModal] = useState<{
+    title: string;
+    url: string;
+  } | null>(null);
   const [togglingPublishProjectId, setTogglingPublishProjectId] = useState<string | null>(null);
 
   // Unit Status & Transaction Management Modal State
@@ -237,29 +256,49 @@ export function ProjectsClient({
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsUploadingImage(true);
+    setImageUploadProgress(0);
     try {
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const data = new FormData();
-        data.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: data,
+      const fileArr = Array.from(files);
+      const urls: string[] = [];
+      for (let i = 0; i < fileArr.length; i++) {
+        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
+          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
+          setImageUploadProgress(overall);
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || `Failed to upload ${file.name}`);
-        return json.data.fileUrl;
-      });
+        urls.push(uploaded.fileUrl);
+      }
 
-      const urls = await Promise.all(uploadPromises);
       if (!uploadedCoverImage && urls.length > 0) {
         setUploadedCoverImage(urls[0]);
       }
       setUploadedProjectImages((prev) => [...prev, ...urls]);
+      setImageUploadProgress(100);
       toast.success(`${urls.length} image(s) uploaded successfully`);
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingImage(false);
+      setTimeout(() => setImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleBrochureUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setIsUploadingBrochure(true);
+    setBrochureUploadProgress(0);
+    try {
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setBrochureUploadProgress(pct);
+      });
+      setUploadedBrochureUrl(uploaded.fileUrl);
+      setBrochureUploadProgress(100);
+      toast.success("Project brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Brochure upload failed");
+    } finally {
+      setIsUploadingBrochure(false);
+      setTimeout(() => setBrochureUploadProgress(null), 600);
     }
   };
 
@@ -354,6 +393,10 @@ export function ProjectsClient({
       city: p.location?.city || "Bengaluru",
       address: p.location?.address || "",
       googleMapsEmbedUrl: (p.location as any)?.googleMapsEmbedUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        p.socialMediaUrls,
+        p.socialMediaUrl,
+      ),
       reraNumber: p.reraNumber || "",
       carpetArea: (p as any).carpetArea ? String((p as any).carpetArea) : "",
       furnishing: (p as any).furnishing || "Unfurnished",
@@ -363,6 +406,7 @@ export function ProjectsClient({
     const imgs = p.images || [];
     setEditCoverImage(p.coverImage || imgs[0] || "");
     setEditProjectImages(imgs.length > 0 ? imgs : p.coverImage ? [p.coverImage] : []);
+    setEditBrochureUrl(p.brochureUrl || "");
     refreshMasterOptions();
     setIsEditModalOpen(true);
   };
@@ -370,29 +414,49 @@ export function ProjectsClient({
   const handleEditFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsUploadingEditImage(true);
+    setEditImageUploadProgress(0);
     try {
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const data = new FormData();
-        data.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: data,
+      const fileArr = Array.from(files);
+      const urls: string[] = [];
+      for (let i = 0; i < fileArr.length; i++) {
+        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
+          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
+          setEditImageUploadProgress(overall);
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || `Failed to upload ${file.name}`);
-        return json.data.fileUrl;
-      });
+        urls.push(uploaded.fileUrl);
+      }
 
-      const urls = await Promise.all(uploadPromises);
       if (!editCoverImage && urls.length > 0) {
         setEditCoverImage(urls[0]);
       }
       setEditProjectImages((prev) => [...prev, ...urls]);
+      setEditImageUploadProgress(100);
       toast.success(`${urls.length} image(s) uploaded successfully`);
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingEditImage(false);
+      setTimeout(() => setEditImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleEditBrochureUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setIsUploadingEditBrochure(true);
+    setEditBrochureUploadProgress(0);
+    try {
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setEditBrochureUploadProgress(pct);
+      });
+      setEditBrochureUrl(uploaded.fileUrl);
+      setEditBrochureUploadProgress(100);
+      toast.success("Project brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Brochure upload failed");
+    } finally {
+      setIsUploadingEditBrochure(false);
+      setTimeout(() => setEditBrochureUploadProgress(null), 600);
     }
   };
 
@@ -422,6 +486,9 @@ export function ProjectsClient({
           media: {
             coverImage: editCoverImage || editProjectImages[0] || "",
             images: editProjectImages,
+            brochureUrl: editBrochureUrl || "",
+            socialMediaUrl: editFormData.socialMediaUrls[0] || "",
+            socialMediaUrls: editFormData.socialMediaUrls,
           },
         }),
       });
@@ -541,6 +608,9 @@ export function ProjectsClient({
           media: {
             coverImage: uploadedCoverImage || uploadedProjectImages[0] || "",
             images: uploadedProjectImages,
+            brochureUrl: uploadedBrochureUrl || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
         }),
       });
@@ -552,6 +622,7 @@ export function ProjectsClient({
       setIsCreateModalOpen(false);
       setUploadedCoverImage("");
       setUploadedProjectImages([]);
+      setUploadedBrochureUrl("");
       setFormData({
         name: "",
         developerName: "",
@@ -560,6 +631,7 @@ export function ProjectsClient({
         city: "Bengaluru",
         address: "",
         googleMapsEmbedUrl: "",
+        socialMediaUrls: [],
         reraNumber: "",
         carpetArea: "",
         furnishing: "Unfurnished",
@@ -971,6 +1043,21 @@ export function ProjectsClient({
                         <Eye className="size-3.5" />
                         <span>Tree Structure</span>
                       </Link>
+                      {p.brochureUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBrochurePreviewModal({
+                              title: p.name,
+                              url: p.brochureUrl!,
+                            })
+                          }
+                          className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded transition cursor-pointer"
+                          title="View Project Brochure (Image / PDF)"
+                        >
+                          <FileText className="size-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(p)}
@@ -1524,6 +1611,89 @@ export function ProjectsClient({
                 )}
               </div>
 
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="blue"
+              />
+
+              {/* Project Brochure Uploader (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Project Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{uploadedBrochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={(e) => handleBrochureUpload(e.target.files)}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {uploadedBrochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(uploadedBrochureUrl) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.name || "Project",
+                            url: uploadedBrochureUrl,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUploadedBrochureUrl("")}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Project Images Uploader */}
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -1552,6 +1722,21 @@ export function ProjectsClient({
                     </span>
                   </label>
                 </div>
+
+                {imageUploadProgress !== null && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading project photos...</span>
+                      <span>{imageUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${imageUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {uploadedProjectImages.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2">
@@ -1851,6 +2036,89 @@ export function ProjectsClient({
                 )}
               </div>
 
+              <SocialMediaLinksInput
+                value={editFormData.socialMediaUrls}
+                onChange={(next) =>
+                  setEditFormData({ ...editFormData, socialMediaUrls: next })
+                }
+                accentColor="indigo"
+              />
+
+              {/* Project Brochure Uploader (Edit Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Project Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{editBrochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={(e) => handleEditBrochureUpload(e.target.files)}
+                      disabled={isUploadingEditBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {editBrochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{editBrochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${editBrochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {editBrochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(editBrochureUrl) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: editFormData.name || "Project",
+                            url: editBrochureUrl,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditBrochureUrl("")}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Edit Project Images Uploader */}
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -1879,6 +2147,21 @@ export function ProjectsClient({
                     </span>
                   </label>
                 </div>
+
+                {editImageUploadProgress !== null && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-700">
+                      <span>Uploading project photos...</span>
+                      <span>{editImageUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-600 transition-all duration-150"
+                        style={{ width: `${editImageUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {editProjectImages.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2">
@@ -2258,6 +2541,14 @@ export function ProjectsClient({
             )}
           </div>
         </div>
+      )}
+      {brochurePreviewModal && (
+        <BrochurePreviewModal
+          isOpen={Boolean(brochurePreviewModal)}
+          onClose={() => setBrochurePreviewModal(null)}
+          title={brochurePreviewModal.title}
+          brochureUrl={brochurePreviewModal.url}
+        />
       )}
     </div>
   );

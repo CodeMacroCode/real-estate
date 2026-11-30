@@ -31,6 +31,7 @@ export function PortalContactClient({
     "Real Estate Agency";
   const address = settings?.contact?.address?.trim() || "";
   const phone = settings?.contact?.phone?.trim() || "";
+  const alternatePhone = settings?.contact?.alternatePhone?.trim() || "";
   const email = settings?.contact?.email?.trim() || "";
   const workingHours = settings?.contact?.workingHours?.trim() || "";
   const whatsapp = settings?.contact?.whatsappNumber;
@@ -106,7 +107,12 @@ export function PortalContactClient({
               </div>
               <div>
                 <div className="font-bold text-ink mb-1">Telephone Hotline</div>
-                <p className="text-body-muted font-medium">{phone}</p>
+                {phone && <p className="text-body-muted font-medium">{phone}</p>}
+                {alternatePhone && (
+                  <p className="text-body-muted font-medium mt-0.5">
+                    {alternatePhone}
+                  </p>
+                )}
                 {whatsapp && (
                   <a
                     href={`https://wa.me/${whatsapp.replace(/[^0-9]/g, "")}`}
