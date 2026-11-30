@@ -48,10 +48,12 @@ export default async function WebsiteManagementPage({
 
   return (
     <div className="space-y-6">
+    <div className="space-y-6 w-full min-w-0">
       <WebsiteManagementClient
         initialData={JSON.parse(JSON.stringify(initialData))}
         roleSlug={authContext.role.slug}
       />
+    </div>
     </div>
   );
 }
