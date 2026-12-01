@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { isPlatformHost, normalizeHostname } from "@/lib/domains/normalize";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export interface DomainItem {
   _id: string;
@@ -159,6 +161,11 @@ export function DomainsClient({
   currentUserId,
   currentAgencyName,
 }: DomainsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "website_cms", "create");
+  const canEdit = hasPermission(role, "website_cms", "edit");
+  const canDelete = hasPermission(role, "website_cms", "delete");
+
   const isSuperAdmin = roleSlug === "super_admin";
 
   // Unique IDs for accessible form linking
@@ -540,6 +547,7 @@ export function DomainsClient({
       </div>
 
       {/* Add Custom Domain Card */}
+      {canCreate && (
       <section
         aria-labelledby="add-domain-heading"
         className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -722,6 +730,7 @@ export function DomainsClient({
           </div>
         </form>
       </section>
+      )}
 
       {/* Domains Table Card */}
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -967,46 +976,54 @@ export function DomainsClient({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {!domain.isPrimary && (
-                            <button
-                              type="button"
-                              onClick={() => handleSetPrimary(domain)}
-                              disabled={isBusy}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
-                            >
-                              <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Set Primary</span>
-                            </button>
-                          )}
+                        {canEdit || canDelete ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {canEdit && !domain.isPrimary && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPrimary(domain)}
+                                disabled={isBusy}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Set Primary</span>
+                              </button>
+                            )}
 
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(domain)}
-                            disabled={isBusy}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                              domain.isActive
-                                ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                            }`}
-                          >
-                            <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {domain.isActive ? "Deactivate" : "Activate"}
-                            </span>
-                          </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(domain)}
+                                disabled={isBusy}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                                  domain.isActive
+                                    ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                }`}
+                              >
+                                <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  {domain.isActive ? "Deactivate" : "Activate"}
+                                </span>
+                              </button>
+                            )}
 
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteDomain(domain)}
-                            disabled={isBusy}
-                            aria-label={`Remove ${domain.hostname}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/60 px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Remove</span>
-                          </button>
-                        </div>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDomain(domain)}
+                                disabled={isBusy}
+                                aria-label={`Remove ${domain.hostname}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/60 px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Remove</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   );

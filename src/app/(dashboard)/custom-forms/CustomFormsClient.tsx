@@ -16,6 +16,8 @@ import { FormBuilderDialog } from './form-builder-dialog';
 import { AdminAssignmentDialog } from './admin-assignment-dialog';
 import { AdminAssignmentsTab, FormAssignmentRow } from './admin-assignments-tab';
 import { AdminImpactDialog } from './admin-impact-dialog';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { hasPermission } from '@/policies/permissionPolicy';
 
 interface CustomFormsClientProps {
   initialForms?: FormTemplate[];
@@ -26,6 +28,11 @@ export function CustomFormsClient({
   initialForms = [],
   initialAssignments = [],
 }: CustomFormsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, 'campaigns_lead_sources', 'create');
+  const canEdit = hasPermission(role, 'campaigns_lead_sources', 'edit');
+  const canDelete = hasPermission(role, 'campaigns_lead_sources', 'delete');
+
   const [activeTab, setActiveTab] = useState<'library' | 'assignments'>('library');
   const [forms, setForms] = useState<FormTemplate[]>(initialForms);
   const [assignments, setAssignments] = useState<FormAssignmentRow[]>(initialAssignments);
@@ -194,17 +201,19 @@ export function CustomFormsClient({
               <RefreshCw className="w-4 h-4 text-slate-400" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedFormToEdit(null);
-                setIsBuilderOpen(true);
-              }}
-              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-purple-600 rounded-lg hover:bg-purple-700 transition shadow-xs whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create New Form</span>
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFormToEdit(null);
+                  setIsBuilderOpen(true);
+                }}
+                className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-purple-600 rounded-lg hover:bg-purple-700 transition shadow-xs whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create New Form</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -252,15 +261,23 @@ export function CustomFormsClient({
                     key={form._id}
                     form={form}
                     assignedCount={assignedCount}
-                    onEdit={(f) => {
-                      setSelectedFormToEdit(f);
-                      setIsBuilderOpen(true);
-                    }}
-                    onAssign={(f) => {
-                      setSelectedFormToAssign(f);
-                      setIsAssignOpen(true);
-                    }}
-                    onDelete={handleDeleteForm}
+                    onEdit={
+                      canEdit
+                        ? (f) => {
+                            setSelectedFormToEdit(f);
+                            setIsBuilderOpen(true);
+                          }
+                        : undefined
+                    }
+                    onAssign={
+                      canCreate
+                        ? (f) => {
+                            setSelectedFormToAssign(f);
+                            setIsAssignOpen(true);
+                          }
+                        : undefined
+                    }
+                    onDelete={canDelete ? handleDeleteForm : undefined}
                   />
                 );
               })}
@@ -271,11 +288,15 @@ export function CustomFormsClient({
         /* Admin Assignments Tab */
         <AdminAssignmentsTab
           assignments={assignments}
-          onOpenAssignDialog={() => {
-            setSelectedFormToAssign(null);
-            setIsAssignOpen(true);
-          }}
-          onOpenImpactDialog={handleOpenImpact}
+          onOpenAssignDialog={
+            canCreate
+              ? () => {
+                  setSelectedFormToAssign(null);
+                  setIsAssignOpen(true);
+                }
+              : undefined
+          }
+          onOpenImpactDialog={canEdit ? handleOpenImpact : undefined}
         />
       )}
 

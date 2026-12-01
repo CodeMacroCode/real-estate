@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrWebsitePortals } from "@/services/websiteManagementService";
 import { WebsiteManagementClient } from "./WebsiteManagementClient";
 
@@ -26,6 +27,10 @@ export default async function WebsiteManagementPage({
   const authContext = await getServerAuthContext();
   if (!authContext) {
     redirect("/login");
+  }
+
+  if (!hasPermission(authContext.role, "website_cms", "view")) {
+    redirect("/dashboard");
   }
 
   const resolvedParams = await searchParams;

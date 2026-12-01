@@ -25,6 +25,8 @@ import {
   CheckCircle,
   Eye,
   EyeOff,
+  Copy,
+  Check,
   Lock,
   ChevronDown,
 } from "lucide-react";
@@ -32,7 +34,6 @@ import { SafeUser, IRole } from "@/types";
 import {
   StatusBadge,
   LoginStatusBadge,
-  RoleBadge,
 } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { Alert } from "@/components/ui/Alert";
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -73,6 +75,11 @@ export function StaffClient({
   currentUserRoleSlug: initialRoleSlug = "",
   currentUserAllowedSubRoles: initialAllowedSubRoles = [],
 }: StaffClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "staff_users", "create");
+  const canEdit = hasPermission(role, "staff_users", "edit");
+  const canDelete = hasPermission(role, "staff_users", "delete");
+
   const [users, setUsers] = useState<SafeUser[]>(initialStaff);
   const [roles, setRoles] = useState<IRole[]>(initialRoles);
   const [admins, setAdmins] = useState<SafeUser[]>(initialAdmins);
@@ -101,8 +108,25 @@ export function StaffClient({
     string[]
   >(initialAllowedSubRoles);
   const [showPassword, setShowPassword] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<
+    Record<string, boolean>
+  >({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusPassword, setStatusPassword] = useState("");
   const [showStatusPassword, setShowStatusPassword] = useState(false);
+
+  const togglePasswordVisibility = (userId: string) => {
+    setVisiblePasswords((prev) => ({
+      ...prev,
+      [userId]: !prev[userId],
+    }));
+  };
+
+  const handleCopyPassword = (userId: string, password: string) => {
+    navigator.clipboard.writeText(password);
+    setCopiedId(userId);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   // Form State
   // Strictly requested fields:
@@ -516,14 +540,16 @@ export function StaffClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add New Staff</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add New Staff</span>
+          </button>
+        )}
       </div>
 
       {/* Staff Table */}
@@ -542,8 +568,8 @@ export function StaffClient({
             <EmptyState
               title="No Staff Members Found"
               description="No sub-role staff records match your criteria."
-              actionLabel="Add New Staff Member"
-              onAction={handleOpenAddModal}
+              actionLabel={canCreate ? "Add New Staff Member" : undefined}
+              onAction={canCreate ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -558,6 +584,12 @@ export function StaffClient({
                 </TableHead>
                 <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
                   Mobile number
+                </TableHead>
+                <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
+                  Username
+                </TableHead>
+                <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
+                  Password
                 </TableHead>
                 <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
                   Joining date
@@ -605,14 +637,76 @@ export function StaffClient({
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="px-6 py-4">
-                      <RoleBadge
-                        roleSlug={user.role?.slug}
-                        roleName={user.role?.name}
-                      />
+                    <TableCell className="px-6 py-4 whitespace-nowrap font-medium text-slate-700">
+                      {user.role?.name || "-"}
                     </TableCell>
                     <TableCell className="px-6 py-4 font-medium text-slate-700">
                       {user.mobile}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 whitespace-nowrap">
+                      {(user as any).username ? (
+                        <span className="inline-block font-mono text-xs text-slate-700 bg-slate-100/70 px-2 py-0.5 rounded border border-slate-200/60">
+                          {(user as any).username}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 italic text-xs">-</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 whitespace-nowrap">
+                      {user.plainPassword ? (
+                        <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1 shadow-2xs">
+                          <span className="font-mono text-xs font-medium text-slate-700 tracking-wider select-all">
+                            {visiblePasswords[user._id]
+                              ? user.plainPassword
+                              : "••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => togglePasswordVisibility(user._id)}
+                            className="text-slate-400 hover:text-slate-700 p-0.5 rounded hover:bg-slate-200/60 transition"
+                            title={
+                              visiblePasswords[user._id]
+                                ? "Hide password"
+                                : "Show password"
+                            }
+                          >
+                            {visiblePasswords[user._id] ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPassword(user._id, user.plainPassword!)
+                            }
+                            className="text-slate-400 hover:text-blue-600 p-0.5 rounded hover:bg-blue-50 transition"
+                            title="Copy password to clipboard"
+                          >
+                            {copiedId === user._id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-slate-400 italic">
+                            Not Set
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(user)}
+                              className="text-xs text-blue-600 hover:underline font-medium"
+                            >
+                              Set
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell
                       suppressHydrationWarning
@@ -643,30 +737,38 @@ export function StaffClient({
                       <LoginStatusBadge status={user.loginStatus} />
                     </TableCell>
                     <TableCell className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleOpenEditModal(user)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                          title="Edit staff details"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleOpenStatusModal(user)}
-                          className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                            user.status === "active"
-                              ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                              : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                          }`}
-                          title={
-                            user.status === "active"
-                              ? "Account is Active — Click to deactivate"
-                              : "Account is Inactive — Click to activate"
-                          }
-                        >
-                          <Power className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {canEdit || canDelete ? (
+                        <div className="flex items-center justify-end gap-2">
+                          {canEdit && (
+                            <button
+                              onClick={() => handleOpenEditModal(user)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                              title="Edit staff details"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => handleOpenStatusModal(user)}
+                              className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                                user.status === "active"
+                                  ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                  : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                              }`}
+                              title={
+                                user.status === "active"
+                                  ? "Account is Active — Click to deactivate"
+                                  : "Account is Inactive — Click to activate"
+                              }
+                            >
+                              <Power className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -6,6 +6,7 @@ import { Property } from "@/models/Property";
 import { Booking } from "@/models/Booking";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit property status", 403);
     }
 
     const { id } = await params;

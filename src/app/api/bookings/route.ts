@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Booking } from "@/models/Booking";
 import { ProjectUnit } from "@/models/ProjectUnit";
@@ -20,6 +21,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "bookings_transactions", "view")) {
+      return errorResponse("Forbidden: You lack permission to view bookings", 403);
     }
 
     await connectToDatabase();
@@ -119,6 +124,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "bookings_transactions", "create")) {
+      return errorResponse("Forbidden: You lack permission to create bookings", 403);
     }
 
     await connectToDatabase();

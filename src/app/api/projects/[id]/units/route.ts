@@ -5,6 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project } from "@/models/Project";
 import { ProjectUnit, ProjectUnitStatus } from "@/models/ProjectUnit";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { recordAuditEvent } from "@/services/auditService";
 import { recalculateProjectCounters } from "@/services/projectService";
 
@@ -22,6 +23,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "view")) {
+      return errorResponse("Forbidden: Insufficient permissions", 403);
     }
 
     const { id } = await params;
@@ -76,6 +81,10 @@ export async function POST(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "create")) {
+      return errorResponse("Forbidden: Insufficient permissions", 403);
     }
 
     const { id } = await params;

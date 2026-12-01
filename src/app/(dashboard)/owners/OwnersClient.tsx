@@ -42,6 +42,8 @@ import {
   ExportableOwner,
   exportOwnersReport,
 } from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface OwnersClientProps {
   initialOwners: SsrOwnerItem[];
@@ -64,6 +66,10 @@ export function OwnersClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateOwner = hasPermission(role, "owners", "create");
+  const canDeleteOwner = hasPermission(role, "owners", "delete");
+  const canExportOwner = hasPermission(role, "owners", "export");
 
   const [owners, setOwners] = useState<SsrOwnerItem[]>(initialOwners);
   const [exportingFormat, setExportingFormat] =
@@ -260,20 +266,24 @@ export function OwnersClient({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={isPending}
-          />
+          {canExportOwner && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
 
-          <button
-            type="button"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-          >
-            <Plus className="size-4" />
-            Register New Owner
-          </button>
+          {canCreateOwner && (
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Register New Owner
+            </button>
+          )}
         </div>
       </div>
 
@@ -391,14 +401,16 @@ export function OwnersClient({
                         <Eye className="size-3.5" />
                         360° View
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOwner(owner)}
-                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
-                        title="Delete Owner"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
+                      {canDeleteOwner && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOwner(owner)}
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
+                          title="Delete Owner"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

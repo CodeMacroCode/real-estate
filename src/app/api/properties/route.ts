@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Property } from "@/models/Property";
 import { Owner } from "@/models/Owner";
@@ -17,6 +18,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "view")) {
+      return errorResponse("Forbidden: You lack permission to view properties", 403);
     }
 
     const { searchParams } = new URL(req.url);
@@ -60,6 +65,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "create")) {
+      return errorResponse("Forbidden: You lack permission to create properties", 403);
     }
 
     await connectToDatabase();

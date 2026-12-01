@@ -48,6 +48,8 @@ import {
 } from "@/components/ui/SearchableSelect";
 import { SafeUser } from "@/types";
 import { FormField } from "@/models/CustomForm";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { toast } from "sonner";
 import {
   Table,
@@ -223,10 +225,18 @@ export function LeadsClient({
   const [formAdminId, setFormAdminId] = useState("");
   const [leadStatus, setLeadStatus] = useState<string>("Pending");
 
+  const { role } = useAuth();
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
-  const isSalesManager = roleSlug === "sales_manager";
-  const canAssign = isSuperAdmin || isAdmin || isSalesManager;
+  const canViewLead = hasPermission(role, "leads", "view");
+  const canCreateLead = hasPermission(role, "leads", "create");
+  const canEditLead = hasPermission(role, "leads", "edit");
+  const canDeleteLead = hasPermission(role, "leads", "delete");
+  const canExportLead = hasPermission(role, "leads", "export");
+  const canAssign = hasPermission(role, "leads", "assign");
+  const canScheduleAppointment =
+    hasPermission(role, "site_visits", "create") ||
+    hasPermission(role, "follow_ups", "create");
 
   // Lock body scroll when dialog is active
   useEffect(() => {
@@ -872,20 +882,24 @@ export function LeadsClient({
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsBulkImportOpen(true)}
-            className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shadow-xs whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5 text-blue-600" />
-            <span>Bulk Import</span>
-          </button>
+          {canCreateLead && (
+            <button
+              type="button"
+              onClick={() => setIsBulkImportOpen(true)}
+              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shadow-xs whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-blue-600" />
+              <span>Bulk Import</span>
+            </button>
+          )}
 
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={loading}
-          />
+          {canExportLead && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={loading}
+            />
+          )}
 
           <button
             onClick={() => fetchLeads()}
@@ -895,13 +909,15 @@ export function LeadsClient({
             <span>Refresh</span>
           </button>
 
-          <button
-            onClick={handleOpenAddModal}
-            className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition shadow-xs whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Lead</span>
-          </button>
+          {canCreateLead && (
+            <button
+              onClick={handleOpenAddModal}
+              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition shadow-xs whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Lead</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1189,9 +1205,17 @@ export function LeadsClient({
                     <TableCell className="whitespace-nowrap">{getStatusBadge(lead.status)}</TableCell>
 
                     <TableCell className="text-center">
+                      {!canScheduleAppointment &&
+                      !canAssign &&
+                      !canEditLead &&
+                      !canViewLead &&
+                      !canDeleteLead ? (
+                        <span className="text-slate-300 text-xs select-none">—</span>
+                      ) : (
                       <div className="flex items-center justify-center gap-1.5">
                         {/* 1. Schedule Appointment / Site Visit (<Calendar />) - Hidden for Completed & Rejected */}
-                        {lead.status !== "Completed" &&
+                        {canScheduleAppointment &&
+                          lead.status !== "Completed" &&
                           lead.status !== "Rejected" &&
                           (lead.appointmentScheduled ? (
                             <span
@@ -1239,30 +1263,34 @@ export function LeadsClient({
                           )}
 
                         {/* 3. Edit Lead Form (<Edit2 />) */}
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(lead)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition"
-                          title="Edit Lead Details"
-                        >
-                          <Edit2 className="size-4" />
-                        </button>
+                        {canEditLead && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(lead)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition"
+                            title="Edit Lead Details"
+                          >
+                            <Edit2 className="size-4" />
+                          </button>
+                        )}
 
                         {/* 4. Lead 360 Degree Timeline (<History />) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedLeadIdFor360(lead._id);
-                            setIs360ModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg text-purple-600 hover:text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition"
-                          title="Open Lead 360° Activity Timeline"
-                        >
-                          <History className="size-4" />
-                        </button>
+                        {canViewLead && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLeadIdFor360(lead._id);
+                              setIs360ModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg text-purple-600 hover:text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition"
+                            title="Open Lead 360° Activity Timeline"
+                          >
+                            <History className="size-4" />
+                          </button>
+                        )}
 
                         {/* 5. Delete Lead Button (<Trash2 />) */}
-                        {(isSuperAdmin || isAdmin) && (
+                        {canDeleteLead && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -1297,6 +1325,7 @@ export function LeadsClient({
                           </button>
                         )}
                       </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

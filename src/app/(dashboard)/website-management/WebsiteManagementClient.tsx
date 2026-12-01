@@ -24,6 +24,8 @@ import { toast } from "sonner";
 import { SsrWebsiteManagementPortalItem } from "@/services/websiteManagementService";
 import { WebmasterModal } from "@/components/website-management/WebmasterModal";
 import { Sliders } from "lucide-react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface WebsiteManagementClientProps {
   initialData: {
@@ -47,6 +49,9 @@ export function WebsiteManagementClient({
   initialData,
   roleSlug,
 }: WebsiteManagementClientProps) {
+  const { role } = useAuth();
+  const canEdit = hasPermission(role, "website_cms", "edit");
+
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -283,7 +288,7 @@ export function WebsiteManagementClient({
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {/* Reset URL button - Exclusively available to SuperAdmin */}
-                    {isSuperAdmin && (
+                    {isSuperAdmin && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleResetUrl(portal)}
@@ -296,7 +301,7 @@ export function WebsiteManagementClient({
                       </button>
                     )}
 
-                    {(isSuperAdmin || meta.isAdmin) && (
+                    {(isSuperAdmin || meta.isAdmin) && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleOpenWebmaster(portal)}
@@ -309,7 +314,7 @@ export function WebsiteManagementClient({
                       </button>
                     )}
 
-                    {(isSuperAdmin || meta.isAdmin) && (
+                    {(isSuperAdmin || meta.isAdmin) && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleOpenConfig(portal)}
@@ -592,13 +597,15 @@ export function WebsiteManagementClient({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingConfig}
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition disabled:opacity-50"
-                >
-                  {savingConfig ? "Saving..." : "Save Settings"}
-                </button>
+                {canEdit && (
+                  <button
+                    type="submit"
+                    disabled={savingConfig}
+                    className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition disabled:opacity-50"
+                  >
+                    {savingConfig ? "Saving..." : "Save Settings"}
+                  </button>
+                )}
               </div>
             </form>
           </div>

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { SocialConnectedAccount, SocialPlatform } from "@/models/SocialPublisher";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import mongoose from "mongoose";
@@ -14,6 +15,13 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "campaigns_lead_sources", "view") &&
+      !hasPermission(authContext.role, "integrations", "view")
+    ) {
+      return errorResponse("Forbidden: You lack permission to view social accounts", 403);
     }
 
     await connectToDatabase();
@@ -56,6 +64,13 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "campaigns_lead_sources", "create") &&
+      !hasPermission(authContext.role, "integrations", "create")
+    ) {
+      return errorResponse("Forbidden: You lack permission to link social accounts", 403);
     }
 
     const isSuperAdmin = authContext.role.slug === "super_admin";

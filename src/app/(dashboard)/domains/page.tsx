@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { DomainsClient } from "./DomainsClient";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +20,13 @@ export default async function DomainsPage() {
 
   const roleSlug = authContext.role?.slug || "";
   const isSuperAdmin = roleSlug === "super_admin";
-  const isAdmin = roleSlug === "admin";
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
   if (!isSuperAdmin && !isAdmin) {
+    redirect("/dashboard");
+  }
+
+  if (!hasPermission(authContext.role, "website_cms", "view")) {
     redirect("/dashboard");
   }
 

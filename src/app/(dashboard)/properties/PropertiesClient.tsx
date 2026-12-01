@@ -71,6 +71,8 @@ import {
   shouldHideResidentialSpecsSection,
   toggleAmenitySelection,
 } from "@/lib/propertyFormHelpers";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface PropertiesClientProps {
   initialProperties: SsrPropertyItem[];
@@ -95,6 +97,12 @@ export function PropertiesClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateProperty = hasPermission(role, "properties", "create");
+  const canEditProperty = hasPermission(role, "properties", "edit");
+  const canDeleteProperty = hasPermission(role, "properties", "delete");
+  const canExportProperty = hasPermission(role, "properties", "export");
+  const canPublishProperty = hasPermission(role, "properties", "publish");
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [categoryFilter, setCategoryFilter] = useState(
@@ -1114,30 +1122,34 @@ export function PropertiesClient({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={isPending}
-          />
+          {canExportProperty && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              activeEditPropertyIdRef.current = null;
-              setEditingPropertyId(null);
-              setSelectedOwnerLabel("");
-              setFormData(DEFAULT_PROPERTY_FORM_DATA);
-              setUploadedImages([]);
-              setExistingImages([]);
-              setFloorPlans([]);
-              refreshMasterOptions();
-              setIsCreateModalOpen(true);
-            }}
-            className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-          >
-            <Plus className="size-4" />
-            Add Property Listing
-          </button>
+          {canCreateProperty && (
+            <button
+              type="button"
+              onClick={() => {
+                activeEditPropertyIdRef.current = null;
+                setEditingPropertyId(null);
+                setSelectedOwnerLabel("");
+                setFormData(DEFAULT_PROPERTY_FORM_DATA);
+                setUploadedImages([]);
+                setExistingImages([]);
+                setFloorPlans([]);
+                refreshMasterOptions();
+                setIsCreateModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Add Property Listing
+            </button>
+          )}
         </div>
       </div>
 
@@ -1397,34 +1409,49 @@ export function PropertiesClient({
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={togglingPublishPropertyId === p._id}
-                          onClick={() => handleTogglePublish(p)}
-                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                            p.publishing?.publishOnWebsite
-                              ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
-                              : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
-                          }`}
-                          title={
-                            p.publishing?.publishOnWebsite
-                              ? "Click to take offline"
-                              : "Click to publish on website"
-                          }
-                        >
-                          {togglingPublishPropertyId === p._id ? (
-                            <Loader2 className="size-3 animate-spin text-current" />
-                          ) : (
+                        {canPublishProperty ? (
+                          <button
+                            type="button"
+                            disabled={togglingPublishPropertyId === p._id}
+                            onClick={() => handleTogglePublish(p)}
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                              p.publishing?.publishOnWebsite
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
+                                : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
+                            }`}
+                            title={
+                              p.publishing?.publishOnWebsite
+                                ? "Click to take offline"
+                                : "Click to publish on website"
+                            }
+                          >
+                            {togglingPublishPropertyId === p._id ? (
+                              <Loader2 className="size-3 animate-spin text-current" />
+                            ) : (
+                              <Globe
+                                className={`size-3 ${p.publishing?.publishOnWebsite ? "text-emerald-600" : "text-slate-400"}`}
+                              />
+                            )}
+                            {togglingPublishPropertyId === p._id
+                              ? "Updating..."
+                              : p.publishing?.publishOnWebsite
+                                ? "Live (Publish)"
+                                : "Offline"}
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                              p.publishing?.publishOnWebsite
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-300"
+                                : "text-slate-500 bg-slate-50 border-slate-200"
+                            }`}
+                          >
                             <Globe
                               className={`size-3 ${p.publishing?.publishOnWebsite ? "text-emerald-600" : "text-slate-400"}`}
                             />
-                          )}
-                          {togglingPublishPropertyId === p._id
-                            ? "Updating..."
-                            : p.publishing?.publishOnWebsite
-                              ? "Live (Publish)"
-                              : "Offline"}
-                        </button>
+                            {p.publishing?.publishOnWebsite ? "Live (Publish)" : "Offline"}
+                          </span>
+                        )}
 
                         {p.publishing?.publishOnWebsite && (
                           <a
@@ -1476,15 +1503,17 @@ export function PropertiesClient({
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenStatusModal(p)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer"
-                          title="Change Property Status & Allocate Client"
-                        >
-                          <FolderLock className="size-3.5 text-emerald-600" />
-                          <span>Status / Allocate</span>
-                        </button>
+                        {canEditProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStatusModal(p)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer"
+                            title="Change Property Status & Allocate Client"
+                          >
+                            <FolderLock className="size-3.5 text-emerald-600" />
+                            <span>Status / Allocate</span>
+                          </button>
+                        )}
                         {p.media?.brochureUrl && (
                           <button
                             type="button"
@@ -1509,22 +1538,26 @@ export function PropertiesClient({
                         >
                           <Eye className="size-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(p)}
-                          className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
-                          title="Edit Property Specs & Price"
-                        >
-                          <Edit className="size-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProperty(p)}
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
-                          title="Delete Property"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
+                        {canEditProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(p)}
+                            className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
+                            title="Edit Property Specs & Price"
+                          >
+                            <Edit className="size-4" />
+                          </button>
+                        )}
+                        {canDeleteProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProperty(p)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
+                            title="Delete Property"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

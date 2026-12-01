@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrOwners } from "@/services/ownerService";
 import { OwnersClient } from "./OwnersClient";
 
@@ -14,6 +15,10 @@ export default async function OwnersPage({
   const authContext = await getServerAuthContext();
   if (!authContext) {
     redirect("/login");
+  }
+
+  if (!hasPermission(authContext.role, "owners", "view")) {
+    redirect("/dashboard");
   }
 
   const roleSlug = authContext.role?.slug || "";

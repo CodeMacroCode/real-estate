@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { AdminSocialSettings } from "@/models/AdminSocialSettings";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
@@ -14,6 +15,13 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "campaigns_lead_sources", "view") &&
+      !hasPermission(authContext.role, "integrations", "view")
+    ) {
+      return errorResponse("Forbidden: You lack permission to view social settings", 403);
     }
 
     const roleSlug = authContext.role?.slug || "";
@@ -59,6 +67,13 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "campaigns_lead_sources", "create") &&
+      !hasPermission(authContext.role, "integrations", "create")
+    ) {
+      return errorResponse("Forbidden: You lack permission to configure social settings", 403);
     }
 
     const roleSlug = authContext.role?.slug || "";

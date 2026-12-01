@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
-import { hasPermission } from "@/policies/permissionPolicy";
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { listUsers, createUser } from "@/services/userService";
 import { createStaffSchema, formatZodError } from "@/lib/validation/schemas";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     const parentAdminIdParam = searchParams.get("parentAdminId") || "";
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
 
     // Staff endpoint ONLY lists staff members (non-admin, non-superadmin sub-roles)
     // If admin is requesting, scope exclusively to their own sub-roles
@@ -47,8 +47,9 @@ export async function GET(req: NextRequest) {
       status,
       userType: "staff",
       parentAdminId: isAdmin
-        ? authContext.user._id
+        ? getAgencyAdminId(authContext.user, authContext.role.slug)
         : parentAdminIdParam || undefined,
+      includePlainPassword: true,
     });
 
     return jsonResponse(result.users, 200, result.pagination);
@@ -166,6 +167,10 @@ export async function POST(req: NextRequest) {
       string,
       { department: string; designation: string }
     > = {
+      sub_admin: {
+        department: "Administration",
+        designation: "Sub Admin",
+      },
       property_manager: {
         department: "Property Management",
         designation: "Property Manager",

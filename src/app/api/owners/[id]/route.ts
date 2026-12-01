@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Owner } from "@/models/Owner";
 import { Property } from "@/models/Property";
@@ -21,6 +22,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "view")) {
+      return errorResponse("Forbidden: You lack permission to view owners", 403);
     }
 
     const { id } = await params;
@@ -75,6 +80,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit owners", 403);
     }
 
     const { id } = await params;
@@ -155,6 +164,10 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete owners", 403);
     }
 
     const { id } = await params;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import {
   IWebsiteSeoSettings,
@@ -90,14 +91,23 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    if (!hasPermission(authContext.role, "website_cms", "view")) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: You lack permission to view website settings" },
+        { status: 403 },
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const requestedAdminId = searchParams.get("adminId");
 
-    // SuperAdmin can query any admin's settings; Admin queries requested or their own
-    let targetAdminId = authContext.user._id.toString();
+    // SuperAdmin can query any admin's settings; Admin/Sub Admin queries their agency
+    let targetAdminId =
+      getAgencyAdminId(authContext.user, authContext.role.slug) ||
+      authContext.user._id.toString();
     if (
       requestedAdminId &&
-      (authContext.role.slug === "super_admin" || authContext.role.slug === "admin")
+      (authContext.role.slug === "super_admin" || isAgencyAdminRole(authContext.role.slug))
     ) {
       targetAdminId = requestedAdminId;
     }
@@ -119,19 +129,26 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const authContext = await getAuthenticatedContext(request);
+    if (!authContext) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized: Missing administrative session" },
+        { status: 401 },
+      );
+    }
+
+    if (!hasPermission(authContext.role, "website_cms", "edit")) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: You lack permission to edit website settings" },
+        { status: 403 },
+      );
+    }
+
     const body = await request.json();
     const { searchParams } = new URL(request.url);
     const requestedAdminId = searchParams.get("adminId");
 
     // Resolve target admin ID from session or requested admin query
     let targetAdminId = requestedAdminId || authContext?.user?._id?.toString();
-
-    if (!targetAdminId && !authContext) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized: Missing administrative session" },
-        { status: 401 },
-      );
-    }
 
     if (!targetAdminId) {
       targetAdminId = authContext?.user?._id?.toString();
@@ -174,16 +191,25 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    if (!hasPermission(authContext.role, "website_cms", "edit")) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: You lack permission to edit website settings" },
+        { status: 403 },
+      );
+    }
+
     const body = await request.json();
     const { searchParams } = new URL(request.url);
     const requestedAdminId = searchParams.get("adminId");
 
-    let targetAdminId = authContext.user._id.toString();
+    let targetAdminId =
+      getAgencyAdminId(authContext.user, authContext.role.slug) ||
+      authContext.user._id.toString();
     if (
       requestedAdminId &&
       (authContext.role.slug === "super_admin" ||
         authContext.role.slug === "super-admin" ||
-        authContext.role.slug === "admin")
+        isAgencyAdminRole(authContext.role.slug))
     ) {
       targetAdminId = requestedAdminId;
     }

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Appointment } from "@/models/Appointment";
 import { Lead } from "@/models/Lead";
@@ -18,6 +19,13 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "site_visits", "edit") &&
+      !hasPermission(authContext.role, "follow_ups", "edit")
+    ) {
+      return errorResponse("Forbidden: You lack permission to edit appointments", 403);
     }
 
     await connectToDatabase();
@@ -131,6 +139,13 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "site_visits", "delete") &&
+      !hasPermission(authContext.role, "follow_ups", "delete")
+    ) {
+      return errorResponse("Forbidden: You lack permission to delete appointments", 403);
     }
 
     await connectToDatabase();

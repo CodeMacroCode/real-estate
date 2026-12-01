@@ -25,9 +25,9 @@ export interface FormTemplate {
 interface FormCardProps {
   form: FormTemplate;
   assignedCount?: number;
-  onEdit: (form: FormTemplate) => void;
-  onAssign: (form: FormTemplate) => void;
-  onDelete: (form: FormTemplate) => void;
+  onEdit?: (form: FormTemplate) => void;
+  onAssign?: (form: FormTemplate) => void;
+  onDelete?: (form: FormTemplate) => void;
 }
 
 export function FormCard({
@@ -109,27 +109,33 @@ export function FormCard({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => onEdit(form)}
-            className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-            title="Edit Schema"
-          >
-            <Edit3 className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => onAssign(form)}
-            className="p-1.5 text-slate-600 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition"
-            title="Assign to Admin"
-          >
-            <Link2 className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => onDelete(form)}
-            className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-            title="Delete Schema"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {onEdit && (
+            <button
+              onClick={() => onEdit(form)}
+              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+              title="Edit Schema"
+            >
+              <Edit3 className="w-4 h-4" />
+            </button>
+          )}
+          {onAssign && (
+            <button
+              onClick={() => onAssign(form)}
+              className="p-1.5 text-slate-600 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition"
+              title="Assign to Admin"
+            >
+              <Link2 className="w-4 h-4" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              onClick={() => onDelete(form)}
+              className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+              title="Delete Schema"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

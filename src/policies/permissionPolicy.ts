@@ -82,10 +82,16 @@ export function sanitizePermissions(
         Array.isArray(p.actions) &&
         p.actions.length > 0,
     )
-    .map((p) => ({
-      ...p,
-      actions: Array.from(new Set(p.actions)),
-    }));
+    .map((p) => {
+      const clean: ModulePermissionConfig = {
+        module: p.module,
+        actions: Array.from(new Set(p.actions)),
+      };
+      if (p.leadVisibilityScope) {
+        clean.leadVisibilityScope = p.leadVisibilityScope;
+      }
+      return clean;
+    });
 }
 
 /**
@@ -130,4 +136,24 @@ export function clampPermissionsToCeiling(
       return { ...perm, actions: filteredActions };
     })
     .filter((item): item is ModulePermissionConfig => item !== null);
+}
+
+/** True for tenant Admin and delegated Sub Admin roles. */
+export function isAgencyAdminRole(roleSlug?: string | null): boolean {
+  return roleSlug === 'admin' || roleSlug === 'sub_admin';
+}
+
+/** Resolve the owning tenant Admin ID for an Admin or Sub Admin user. */
+export function getAgencyAdminId(
+  user: { _id?: any; parentAdminId?: any } | null | undefined,
+  roleSlug?: string | null,
+): string | undefined {
+  if (!user) return undefined;
+  if (roleSlug === 'sub_admin' && user.parentAdminId) {
+    return String(user.parentAdminId);
+  }
+  if (roleSlug === 'admin' || roleSlug === 'sub_admin') {
+    return user._id ? String(user._id) : undefined;
+  }
+  return undefined;
 }

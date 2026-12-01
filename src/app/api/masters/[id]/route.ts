@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { MasterOption } from "@/models/MasterOption";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
@@ -20,6 +21,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "master_settings", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit master settings", 403);
     }
 
     const { id } = await params;
@@ -125,6 +130,10 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "master_settings", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete master settings", 403);
     }
 
     const { id } = await params;

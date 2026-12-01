@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import {
+  BookOpen,
   ShieldCheck,
   Shield,
   Lock,
@@ -24,7 +26,6 @@ import {
   CRMModule,
   PermissionAction,
   PERMISSION_ACTIONS,
-  CRM_MODULES,
   SafeUser,
   IRole,
 } from '@/types';
@@ -55,34 +56,45 @@ interface RolesClientProps {
 }
 
 const MODULE_GROUPS: Record<string, CRMModule[]> = {
-  core: ['dashboard', 'leads', 'enquiries', 'clients', 'owners', 'communications', 'notifications'],
-  properties: [
-    'properties',
-    'residential_properties',
-    'commercial_properties',
-    'plots_land',
-    'rental_leasing',
-    'pre_leased_investment',
-    'projects',
-  ],
-  sales: [
-    'sales_pipeline',
-    'rental_leasing_pipeline',
-    'investment_pipeline',
-    'bookings_transactions',
-    'site_visits',
-    'follow_ups',
-    'tasks',
-  ],
-  operations: ['documents', 'campaigns_lead_sources', 'reports', 'website_cms', 'media_library'],
+  core: ['dashboard', 'leads', 'enquiries', 'clients', 'owners'],
+  properties: ['properties', 'projects'],
+  sales: ['bookings_transactions', 'site_visits', 'follow_ups'],
+  operations: ['campaigns_lead_sources', 'website_cms'],
   system: [
     'staff_users',
     'integrations',
-    'import_export',
     'audit_logs',
     'master_settings',
     'system_settings',
   ],
+};
+
+const ACTIVE_MODULES: CRMModule[] = Object.values(MODULE_GROUPS).flat();
+const ACTIVE_MODULE_SET = new Set<CRMModule>(ACTIVE_MODULES);
+
+const MODULE_SUPPORTED_ACTIONS: Partial<Record<CRMModule, PermissionAction[]>> = {
+  dashboard: ['view'],
+  leads: ['view', 'create', 'edit', 'delete', 'export', 'assign'],
+  enquiries: ['view', 'export'],
+  clients: ['view', 'create', 'edit', 'delete', 'export'],
+  owners: ['view', 'create', 'edit', 'delete', 'export'],
+  properties: ['view', 'create', 'edit', 'delete', 'export', 'publish'],
+  projects: ['view', 'create', 'edit', 'delete', 'export', 'publish'],
+  bookings_transactions: ['view', 'create', 'edit', 'delete', 'export'],
+  site_visits: ['view', 'create', 'edit', 'delete', 'export'],
+  follow_ups: ['view', 'create', 'edit', 'delete', 'export'],
+  campaigns_lead_sources: ['view', 'create', 'edit', 'delete'],
+  website_cms: ['view', 'create', 'edit', 'delete'],
+  staff_users: ['view', 'create', 'edit', 'delete', 'assign'],
+  integrations: ['view', 'create', 'edit', 'delete'],
+  audit_logs: ['view'],
+  master_settings: ['view', 'create', 'edit', 'delete'],
+  system_settings: ['view', 'edit'],
+};
+
+const isActionSupportedForModule = (module: CRMModule, action: PermissionAction): boolean => {
+  const supported = MODULE_SUPPORTED_ACTIONS[module];
+  return supported ? supported.includes(action) : false;
 };
 
 const MODULE_GROUP_LABELS: Record<string, string> = {
@@ -277,9 +289,9 @@ export function RolesClient({
   // Determine which modules are available for assignment
   const visibleModules = useMemo(() => {
     let mods = currentUserRoleSlug === 'super_admin'
-      ? CRM_MODULES
+      ? ACTIVE_MODULES
       : adminCeiling
-      ? adminCeiling.map((p) => p.module)
+      ? adminCeiling.map((p) => p.module).filter((m) => ACTIVE_MODULE_SET.has(m))
       : [];
 
     if (activeGroup !== 'all' && MODULE_GROUPS[activeGroup]) {
@@ -307,6 +319,7 @@ export function RolesClient({
 
   const handleTogglePermission = (module: CRMModule, action: PermissionAction) => {
     if (!isEditMode) return;
+    if (!isActionSupportedForModule(module, action)) return;
     if (!isActionAllowedByCeiling(module, action)) return;
 
     setUserPermissions((prev) => {
@@ -319,6 +332,10 @@ export function RolesClient({
         ? existing.actions.filter((a) => a !== action)
         : [...existing.actions, action];
 
+      if (actions.length === 0) {
+        return prev.filter((p) => p.module !== module);
+      }
+
       return prev.map((p) => (p.module === module ? { ...p, actions } : p));
     });
   };
@@ -326,7 +343,10 @@ export function RolesClient({
   const handleToggleAllForModule = (module: CRMModule) => {
     if (!isEditMode) return;
     const existing = userPermissions.find((p) => p.module === module);
-    const availableActions = PERMISSION_ACTIONS.filter((act) => isActionAllowedByCeiling(module, act));
+    const availableActions = PERMISSION_ACTIONS.filter(
+      (act) => isActionSupportedForModule(module, act) && isActionAllowedByCeiling(module, act)
+    );
+    if (availableActions.length === 0) return;
 
     const allSelected = existing && availableActions.every((a) => existing.actions.includes(a));
 
@@ -363,7 +383,11 @@ export function RolesClient({
         throw new Error(data.error || 'Failed to update permissions');
       }
 
-      setSavedPermissions(userPermissions);
+      const sanitizedPermissions = Array.isArray(data.data?.permissions)
+        ? data.data.permissions
+        : userPermissions.filter((p) => p.actions.length > 0);
+      setUserPermissions(sanitizedPermissions);
+      setSavedPermissions(sanitizedPermissions);
       setIsEditMode(false);
       setIsConfirmModalOpen(false);
       setSuccessMsg(`Permissions successfully updated for ${targetUser?.name}!`);
@@ -414,9 +438,18 @@ export function RolesClient({
             </div>
           </div>
 
-          {/* Edit Mode Toggle / Protection Switch */}
-          {targetUser && (
-            <div className="flex items-center gap-2">
+          {/* Header Actions: Role Guide + Edit Mode Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/roles/guide"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+              <span>Role Guide</span>
+            </Link>
+
+            {targetUser && (
+              <div className="flex items-center gap-2">
               {!isEditMode ? (
                 <button
                   type="button"
@@ -449,7 +482,8 @@ export function RolesClient({
                 </div>
               )}
             </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* User Selection Controls */}
@@ -541,7 +575,7 @@ export function RolesClient({
                   </span>
                   <span>•</span>
                   <span>
-                    Granted modules: <strong>{userPermissions.length}</strong>
+                    Granted modules: <strong>{userPermissions.filter((p) => ACTIVE_MODULE_SET.has(p.module)).length}</strong>
                   </span>
                 </div>
               </div>
@@ -644,8 +678,8 @@ export function RolesClient({
                   const currentModConfig = userPermissions.find((p) => p.module === module);
                   const savedModConfig = savedPermissions.find((p) => p.module === module);
 
-                  const availableActions = PERMISSION_ACTIONS.filter((act) =>
-                    isActionAllowedByCeiling(module, act)
+                  const availableActions = PERMISSION_ACTIONS.filter(
+                    (act) => isActionSupportedForModule(module, act) && isActionAllowedByCeiling(module, act)
                   );
                   const isAllChecked =
                     currentModConfig &&
@@ -659,6 +693,20 @@ export function RolesClient({
                       </TableCell>
 
                       {PERMISSION_ACTIONS.map((action) => {
+                        const supported = isActionSupportedForModule(module, action);
+                        if (!supported) {
+                          return (
+                            <TableCell key={action} className="px-2.5 py-3 text-center">
+                              <span
+                                className="text-slate-300 text-xs font-medium select-none"
+                                title="Not applicable for this module"
+                              >
+                                —
+                              </span>
+                            </TableCell>
+                          );
+                        }
+
                         const isGranted = currentModConfig?.actions.includes(action) || false;
                         const wasSaved = savedModConfig?.actions.includes(action) || false;
                         const isAdded = isGranted && !wasSaved;
@@ -727,13 +775,17 @@ export function RolesClient({
 
                       <TableCell className="px-4 py-3 text-right">
                         {isEditMode ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAllForModule(module)}
-                            className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition cursor-pointer"
-                          >
-                            {isAllChecked ? 'Deselect All' : 'Select All'}
-                          </button>
+                          availableActions.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAllForModule(module)}
+                              className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition cursor-pointer"
+                            >
+                              {isAllChecked ? 'Deselect All' : 'Select All'}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-300 select-none">—</span>
+                          )
                         ) : (
                           <span className="text-xs text-slate-400 select-none">Locked</span>
                         )}

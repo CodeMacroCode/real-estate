@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Appointment } from '@/models/Appointment';
 import { Lead } from '@/models/Lead';
@@ -17,6 +18,13 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, 'site_visits', 'view') &&
+      !hasPermission(authContext.role, 'follow_ups', 'view')
+    ) {
+      return errorResponse('Forbidden: You lack permission to view appointments', 403);
     }
 
     await connectToDatabase();
@@ -171,6 +179,13 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, 'site_visits', 'create') &&
+      !hasPermission(authContext.role, 'follow_ups', 'create')
+    ) {
+      return errorResponse('Forbidden: You lack permission to create appointments', 403);
     }
 
     await connectToDatabase();

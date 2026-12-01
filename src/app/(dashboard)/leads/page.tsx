@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import {
   getLeadsServerSide,
   getAssignedFormServerSide,
@@ -17,9 +18,13 @@ export default async function LeadsPage() {
     redirect("/login");
   }
 
+  if (!hasPermission(authContext.role, "leads", "view")) {
+    redirect("/dashboard");
+  }
+
   const roleSlug = authContext.role?.slug || "";
   const isSuperAdmin = roleSlug === "super_admin";
-  const isAdmin = roleSlug === "admin";
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
   // Pre-fetch all data on the server via SSR
   const [initialLeadsData, initialFormData, initialAdmins, initialSubRoles] =

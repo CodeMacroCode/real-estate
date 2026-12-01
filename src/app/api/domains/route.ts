@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { User } from "@/models/User";
@@ -25,6 +26,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "website_cms", "view")) {
+      return errorResponse("Forbidden: You lack permission to view custom domains", 403);
     }
 
     const roleSlug = authContext.role?.slug;
@@ -140,6 +145,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "website_cms", "create")) {
+      return errorResponse("Forbidden: You lack permission to create custom domains", 403);
     }
 
     const roleSlug = authContext.role?.slug;

@@ -32,6 +32,8 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface MasterSettingsClientProps {
   initialOptions: SsrMasterOption[];
@@ -65,6 +67,11 @@ export function MasterSettingsClient({
   currentUser,
   roleSlug,
 }: MasterSettingsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "master_settings", "create");
+  const canEdit = hasPermission(role, "master_settings", "edit");
+  const canDelete = hasPermission(role, "master_settings", "delete");
+
   const [options, setOptions] = useState<SsrMasterOption[]>(initialOptions);
   const [selectedCategory, setSelectedCategory] = useState<string>("property_types");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -338,14 +345,16 @@ export function MasterSettingsClient({
             <span>{isRefreshing ? "Syncing..." : "Refresh"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => openCreateModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-          >
-            <Plus className="size-4" />
-            Add Custom Option
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Add Custom Option
+            </button>
+          )}
         </div>
       </div>
 
@@ -408,7 +417,7 @@ export function MasterSettingsClient({
             Showing <span className="font-semibold text-slate-800">{filteredOptions.length}</span>{" "}
             options
           </div>
-          {isSelectedCategoryEditable ? (
+          {isSelectedCategoryEditable && canCreate ? (
             <button
               type="button"
               onClick={() => openCreateModal(selectedCategory)}
@@ -492,10 +501,10 @@ export function MasterSettingsClient({
                     <TableCell className="text-center">
                       <button
                         type="button"
-                        disabled={!isSelectedCategoryEditable}
+                        disabled={!isSelectedCategoryEditable || !canEdit}
                         onClick={() => handleToggleActive(opt)}
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${
-                          !isSelectedCategoryEditable
+                          !isSelectedCategoryEditable || !canEdit
                             ? "cursor-not-allowed opacity-75"
                             : "cursor-pointer"
                         } ${
@@ -510,7 +519,7 @@ export function MasterSettingsClient({
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         {/* Edit Button: allowed for editable categories (or super admin) */}
-                        {canModify && (
+                        {canModify && canEdit && (
                           <button
                             type="button"
                             onClick={() => openEditModal(opt)}
@@ -522,7 +531,7 @@ export function MasterSettingsClient({
                         )}
 
                         {/* Delete Button: custom options in editable categories */}
-                        {!opt.isSystemDefault && (isSuperAdmin || EDITABLE_CATEGORIES.includes(opt.category)) ? (
+                        {canDelete && !opt.isSystemDefault && (isSuperAdmin || EDITABLE_CATEGORIES.includes(opt.category)) ? (
                           <button
                             type="button"
                             onClick={() => handleDelete(opt)}
@@ -532,7 +541,7 @@ export function MasterSettingsClient({
                             <Trash2 className="size-3.5" />
                           </button>
                         ) : (
-                          !canModify && (
+                          (!canModify || !canEdit) && (
                             <span className="text-[10px] text-slate-400 italic px-1 flex items-center gap-1">
                               <Lock className="size-3" />
                               View only

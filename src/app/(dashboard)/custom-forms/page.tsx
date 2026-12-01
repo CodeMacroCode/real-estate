@@ -1,6 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { getServerAuthContext } from '@/lib/auth/session';
+import { hasPermission, isAgencyAdminRole, getAgencyAdminId } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { CustomForm, FormAdminAssignment } from '@/models/CustomForm';
 import mongoose from 'mongoose';
@@ -14,10 +15,14 @@ export default async function CustomFormsPage() {
     redirect('/login');
   }
 
+  if (!hasPermission(authContext.role, 'campaigns_lead_sources', 'view')) {
+    redirect('/dashboard');
+  }
+
   await connectToDatabase();
   const roleSlug = authContext.role?.slug || '';
   const isSuperAdmin = roleSlug === 'super_admin';
-  const isAdmin = roleSlug === 'admin';
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
   let forms: any[] = [];
   let assignments: any[] = [];
@@ -33,8 +38,9 @@ export default async function CustomFormsPage() {
       forms = JSON.parse(JSON.stringify(rawForms));
       assignments = JSON.parse(JSON.stringify(rawAssignments));
     } else if (isAdmin) {
+      const agencyAdminId = getAgencyAdminId(authContext.user, roleSlug) || authContext.user._id;
       const rawAssignments = await FormAdminAssignment.find({
-        adminId: new mongoose.Types.ObjectId(authContext.user._id),
+        adminId: new mongoose.Types.ObjectId(agencyAdminId),
         isActive: true,
       })
         .populate('formId')

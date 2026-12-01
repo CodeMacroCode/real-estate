@@ -1,6 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { getServerAuthContext } from '@/lib/auth/session';
+import { hasPermission, isAgencyAdminRole, getAgencyAdminId } from '@/policies/permissionPolicy';
 import { listUsers } from '@/services/userService';
 import { listRoles } from '@/services/roleService';
 import { logSsrData } from '@/lib/ssrLogger';
@@ -16,9 +17,13 @@ export default async function StaffPage() {
 
   const roleSlug = authContext.role?.slug || '';
   const isSuperAdmin = roleSlug === 'super_admin';
-  const isAdmin = roleSlug === 'admin';
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
   if (!isSuperAdmin && !isAdmin) {
+    redirect('/dashboard');
+  }
+
+  if (!hasPermission(authContext.role, 'staff_users', 'view')) {
     redirect('/dashboard');
   }
 
@@ -28,7 +33,8 @@ export default async function StaffPage() {
       page: 1,
       limit: 10,
       userType: 'staff',
-      parentAdminId: isAdmin ? authContext.user._id : undefined,
+      parentAdminId: isAdmin ? getAgencyAdminId(authContext.user, roleSlug) : undefined,
+      includePlainPassword: true,
     }),
     listRoles(),
     isSuperAdmin ? listUsers({ userType: 'admin', limit: 100 }) : Promise.resolve(null),

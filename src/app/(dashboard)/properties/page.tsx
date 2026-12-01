@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrProperties } from "@/services/propertyService";
 import { getSsrMasterOptions } from "@/services/masterService";
 import { PropertiesClient } from "./PropertiesClient";
@@ -15,6 +16,10 @@ export default async function PropertiesPage({
   const authContext = await getServerAuthContext();
   if (!authContext) {
     redirect("/login");
+  }
+
+  if (!hasPermission(authContext.role, "properties", "view")) {
+    redirect("/dashboard");
   }
 
   const roleSlug = authContext.role?.slug || "";

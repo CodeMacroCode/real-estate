@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
@@ -14,6 +15,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'leads', 'assign')) {
+      return errorResponse('Forbidden: You lack permission to assign leads', 403);
     }
 
     await connectToDatabase();

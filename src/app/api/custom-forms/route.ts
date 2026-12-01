@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { CustomForm, FormAdminAssignment, FormField } from '@/models/CustomForm';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
@@ -13,6 +14,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'campaigns_lead_sources', 'view')) {
+      return errorResponse('Forbidden: You lack permission to view custom forms', 403);
     }
 
     await connectToDatabase();
@@ -54,6 +59,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'campaigns_lead_sources', 'create')) {
+      return errorResponse('Forbidden: You lack permission to create custom forms', 403);
     }
 
     if (authContext.role?.slug !== 'super_admin') {

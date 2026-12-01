@@ -2,6 +2,7 @@ import React from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getAdminSocialMediaInitialProps } from "@/services/socialSettingsService";
 import { LeadSocialMediaClient } from "./LeadSocialMediaClient";
 
@@ -14,6 +15,13 @@ export default async function LeadSocialMediaPage() {
   }
 
   if (authContext.role?.slug !== "admin") {
+    redirect("/dashboard");
+  }
+
+  if (
+    !hasPermission(authContext.role, "campaigns_lead_sources", "view") &&
+    !hasPermission(authContext.role, "integrations", "view")
+  ) {
     redirect("/dashboard");
   }
 

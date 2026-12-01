@@ -1,7 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { getServerAuthContext } from '@/lib/auth/session';
-import { hasPermission } from '@/policies/permissionPolicy';
+import { hasPermission, isAgencyAdminRole, getAgencyAdminId } from '@/policies/permissionPolicy';
 import { getAuditLogs } from '@/services/auditService';
 import { listUsers } from '@/services/userService';
 import { logSsrData } from '@/lib/ssrLogger';
@@ -23,7 +23,7 @@ export default async function AuditLogsPage() {
 
   const roleSlug = role?.slug || '';
   const isSuperAdmin = roleSlug === 'super_admin';
-  const isAdmin = roleSlug === 'admin';
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
   let initialLogs: IAuditLog[] = [];
   let totalPages = 1;
@@ -34,7 +34,7 @@ export default async function AuditLogsPage() {
     const logsResult = await getAuditLogs({
       limit: 15,
       excludeSuperAdmin: !isSuperAdmin,
-      parentAdminId: isAdmin ? currentUser._id?.toString() : undefined,
+      parentAdminId: isAdmin ? getAgencyAdminId(currentUser, roleSlug) : undefined,
     });
 
     initialLogs = JSON.parse(JSON.stringify(logsResult.logs || []));

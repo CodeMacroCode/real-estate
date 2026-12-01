@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { SafeUser, IUserSession } from '@/types';
 import { RoleBadge } from '../ui/Badge';
+import { hasPermission } from '@/policies/permissionPolicy';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -214,13 +215,20 @@ export function Header({ user }: HeaderProps) {
       <div className="flex h-16 w-full items-center justify-between px-6">
         {/* Dynamic Breadcrumbs Navigation */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs">
-        <Link
-          href="/dashboard"
-          className="flex items-center gap-1 font-medium text-slate-500 hover:text-blue-600 transition"
-        >
-          <Home className="w-3.5 h-3.5" />
-          <span>Home</span>
-        </Link>
+        {hasPermission(user?.role, 'dashboard', 'view') ? (
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-1 font-medium text-slate-500 hover:text-blue-600 transition"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </Link>
+        ) : (
+          <span className="flex items-center gap-1 font-medium text-slate-500">
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </span>
+        )}
 
         {segments.map((seg, idx) => {
           const href = '/' + segments.slice(0, idx + 1).join('/');

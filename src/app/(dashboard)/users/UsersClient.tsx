@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -77,6 +78,12 @@ export function UsersClient({
   initialTotalCount = 0,
   currentUserRoleSlug: initialRoleSlug = "super_admin",
 }: UsersClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "staff_users", "create");
+  const canEdit = hasPermission(role, "staff_users", "edit");
+  const canAssign = hasPermission(role, "staff_users", "assign");
+  const canDelete = hasPermission(role, "staff_users", "delete");
+
   const [users, setUsers] = useState<SafeUser[]>(initialUsers);
   const [roles, setRoles] = useState<IRole[]>(initialRoles);
   const [loading, setLoading] = useState(false);
@@ -279,6 +286,7 @@ export function UsersClient({
       allowedSubRoles:
         currentUserRoleSlug === "super_admin"
           ? [
+              "sub_admin",
               "property_manager",
               "sales_executive",
               "sales_manager",
@@ -459,7 +467,13 @@ export function UsersClient({
 
       {/* Filters & Actions Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 flex-1 min-w-0">
+        <div
+          className={`grid grid-cols-1 gap-3 flex-1 min-w-0 ${
+            currentUserRoleSlug === "super_admin"
+              ? "sm:grid-cols-2"
+              : "sm:grid-cols-3"
+          }`}
+        >
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
@@ -479,24 +493,26 @@ export function UsersClient({
             )}
           </div>
 
-          <div className="relative">
-            <select
-              value={departmentFilter}
-              onChange={(e) => {
-                setDepartmentFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full h-10 appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors cursor-pointer"
-            >
-              <option value="">All Departments</option>
-              <option value="Management">Management</option>
-              <option value="Sales">Sales</option>
-              <option value="Property Management">Property Management</option>
-              <option value="Marketing">Marketing / Web</option>
-              <option value="Operations">Operations</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          </div>
+          {currentUserRoleSlug !== "super_admin" && (
+            <div className="relative">
+              <select
+                value={departmentFilter}
+                onChange={(e) => {
+                  setDepartmentFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full h-10 appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors cursor-pointer"
+              >
+                <option value="">All Departments</option>
+                <option value="Management">Management</option>
+                <option value="Sales">Sales</option>
+                <option value="Property Management">Property Management</option>
+                <option value="Marketing">Marketing / Web</option>
+                <option value="Operations">Operations</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            </div>
+          )}
 
           <div className="relative">
             <select
@@ -515,14 +531,16 @@ export function UsersClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add New Admin</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add New Admin</span>
+          </button>
+        )}
       </div>
 
       {/* Users Table Card */}
@@ -541,8 +559,8 @@ export function UsersClient({
             <EmptyState
               title="No Staff Members Found"
               description="No user records match your search or filter criteria."
-              actionLabel="Add New Staff Member"
-              onAction={handleOpenAddModal}
+              actionLabel={canCreate ? "Add New Staff Member" : undefined}
+              onAction={canCreate ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -570,18 +588,22 @@ export function UsersClient({
                 <TableHead className="w-[180px] min-w-[180px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Delegated sub-roles
                 </TableHead>
-                <TableHead className="w-[120px] min-w-[120px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Department
-                </TableHead>
-                <TableHead className="w-[130px] min-w-[130px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Designation
-                </TableHead>
-                <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Branch
-                </TableHead>
-                <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Team
-                </TableHead>
+                {currentUserRoleSlug !== "super_admin" && (
+                  <>
+                    <TableHead className="w-[120px] min-w-[120px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Department
+                    </TableHead>
+                    <TableHead className="w-[130px] min-w-[130px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Designation
+                    </TableHead>
+                    <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Branch
+                    </TableHead>
+                    <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Team
+                    </TableHead>
+                  </>
+                )}
                 <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Status
                 </TableHead>
@@ -671,13 +693,15 @@ export function UsersClient({
                         <span className="text-xs text-slate-400 italic">
                           Not Set
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(user)}
-                          className="text-xs text-blue-600 hover:underline font-medium"
-                        >
-                          Set
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(user)}
+                            className="text-xs text-blue-600 hover:underline font-medium"
+                          >
+                            Set
+                          </button>
+                        )}
                       </div>
                     )}
                   </TableCell>
@@ -727,18 +751,22 @@ export function UsersClient({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.department || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.designation || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.branch || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
-                    {user.team || "-"}
-                  </TableCell>
+                  {currentUserRoleSlug !== "super_admin" && (
+                    <>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.department || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.designation || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.branch || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
+                        {user.team || "-"}
+                      </TableCell>
+                    </>
+                  )}
                   <TableCell className="px-4 py-3.5 whitespace-nowrap">
                     <StatusBadge status={user.status} />
                   </TableCell>
@@ -752,66 +780,74 @@ export function UsersClient({
                     {formatDate(user.joiningDate)}
                   </TableCell>
                   <TableCell className="sticky right-0 z-10 w-[170px] min-w-[170px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {currentUserRoleSlug === "super_admin" && (
-                        <button
-                          onClick={() => handleLoginAsAdmin(user)}
-                          disabled={
-                            impersonatingId === user._id ||
-                            user.status !== "active"
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shadow-2xs ${
-                            user.status === "active"
-                              ? "bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 hover:border-amber-300"
-                              : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
-                          }`}
-                          title={
-                            user.status === "active"
-                              ? "Log in directly as this Admin"
-                              : "Account is inactive — cannot log in"
-                          }
-                        >
-                          {impersonatingId === user._id ? (
-                            <Spinner size="sm" className="text-amber-800" />
-                          ) : (
-                            <LogIn
-                              className={`w-3.5 h-3.5 ${
-                                user.status === "active"
-                                  ? "text-amber-700"
-                                  : "text-slate-400"
-                              }`}
-                            />
-                          )}
-                          <span>
-                            {impersonatingId === user._id
-                              ? "Switching…"
-                              : "Login As"}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleOpenEditModal(user)}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                        title="Edit admin details"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleOpenStatusModal(user)}
-                        className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                          user.status === "active"
-                            ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                            : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                        }`}
-                        title={
-                          user.status === "active"
-                            ? "Account is Active — Click to deactivate"
-                            : "Account is Inactive — Click to activate"
-                        }
-                      >
-                        <Power className="w-4 h-4" />
-                      </button>
-                    </div>
+                    {(currentUserRoleSlug === "super_admin" && canEdit) || canEdit || canDelete ? (
+                      <div className="flex items-center justify-end gap-1.5">
+                        {currentUserRoleSlug === "super_admin" && canEdit && (
+                          <button
+                            onClick={() => handleLoginAsAdmin(user)}
+                            disabled={
+                              impersonatingId === user._id ||
+                              user.status !== "active"
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shadow-2xs ${
+                              user.status === "active"
+                                ? "bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 hover:border-amber-300"
+                                : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
+                            }`}
+                            title={
+                              user.status === "active"
+                                ? "Log in directly as this Admin"
+                                : "Account is inactive — cannot log in"
+                            }
+                          >
+                            {impersonatingId === user._id ? (
+                              <Spinner size="sm" className="text-amber-800" />
+                            ) : (
+                              <LogIn
+                                className={`w-3.5 h-3.5 ${
+                                  user.status === "active"
+                                    ? "text-amber-700"
+                                    : "text-slate-400"
+                                }`}
+                              />
+                            )}
+                            <span>
+                              {impersonatingId === user._id
+                                ? "Switching…"
+                                : "Login As"}
+                            </span>
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            onClick={() => handleOpenEditModal(user)}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                            title="Edit admin details"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleOpenStatusModal(user)}
+                            className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                              user.status === "active"
+                                ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                            }`}
+                            title={
+                              user.status === "active"
+                                ? "Account is Active — Click to deactivate"
+                                : "Account is Inactive — Click to activate"
+                            }
+                          >
+                            <Power className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -997,7 +1033,8 @@ export function UsersClient({
           </div>
 
           {/* Subroles checkboxes when SuperAdmin selects 'admin' role */}
-          {currentUserRoleSlug === "super_admin" &&
+          {canAssign &&
+            currentUserRoleSlug === "super_admin" &&
             roles.find((r) => r._id === formData.roleId)?.slug === "admin" && (
               <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-blue-900">
@@ -1010,6 +1047,7 @@ export function UsersClient({
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {[
+                    { slug: "sub_admin", label: "Sub Admin" },
                     { slug: "property_manager", label: "Property Manager" },
                     { slug: "sales_executive", label: "Sales Executive" },
                     { slug: "sales_manager", label: "Sales Manager" },
@@ -1294,7 +1332,8 @@ export function UsersClient({
           </div>
 
           {/* Subroles checkboxes when SuperAdmin selects 'admin' role */}
-          {currentUserRoleSlug === "super_admin" &&
+          {canAssign &&
+            currentUserRoleSlug === "super_admin" &&
             roles.find((r) => r._id === formData.roleId)?.slug === "admin" && (
               <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-blue-900">
@@ -1307,6 +1346,7 @@ export function UsersClient({
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {[
+                    { slug: "sub_admin", label: "Sub Admin" },
                     { slug: "property_manager", label: "Property Manager" },
                     { slug: "sales_executive", label: "Sales Executive" },
                     { slug: "sales_manager", label: "Sales Manager" },

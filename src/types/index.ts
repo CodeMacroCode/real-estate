@@ -22,6 +22,7 @@ export const PERMISSION_ACTIONS: PermissionAction[] = [
 export type BaselineRoleSlug =
   | 'super_admin'
   | 'admin'
+  | 'sub_admin'
   | 'sales_manager'
   | 'sales_executive'
   | 'property_manager'
@@ -31,6 +32,7 @@ export type BaselineRoleSlug =
 export const BASELINE_ROLE_SLUGS: BaselineRoleSlug[] = [
   'super_admin',
   'admin',
+  'sub_admin',
   'sales_manager',
   'sales_executive',
   'property_manager',
@@ -39,6 +41,7 @@ export const BASELINE_ROLE_SLUGS: BaselineRoleSlug[] = [
 ];
 
 export const ADMIN_DELEGATABLE_SUBROLES = [
+  'sub_admin',
   'property_manager',
   'sales_executive',
   'sales_manager',

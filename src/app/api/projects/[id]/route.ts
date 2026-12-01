@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
@@ -24,6 +25,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "view")) {
+      return errorResponse("Forbidden: You lack permission to view projects", 403);
     }
 
     const { id } = await params;
@@ -83,6 +88,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit projects", 403);
     }
 
     const { id } = await params;
@@ -175,6 +184,10 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete projects", 403);
     }
 
     const { id } = await params;

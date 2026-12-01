@@ -4,6 +4,7 @@ import {
   AuthenticatedContext,
   getAuthenticatedContext,
 } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Property } from "@/models/Property";
 import { Owner } from "@/models/Owner";
@@ -79,6 +80,10 @@ export async function GET(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "properties", "view")) {
+      return errorResponse("Forbidden: You lack permission to view properties", 403);
+    }
+
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return errorResponse("Invalid property ID", 400);
@@ -129,6 +134,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit properties", 403);
     }
 
     const { id } = await params;
@@ -298,6 +307,10 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete properties", 403);
     }
 
     const { id } = await params;

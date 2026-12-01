@@ -159,6 +159,16 @@ export const BASELINE_ROLES: BaselineRoleDefinition[] = [
     ],
   },
   {
+    name: 'Sub Admin',
+    slug: 'sub_admin',
+    description: 'Delegated administrator created by an Admin with custom permissions scoped to their agency.',
+    isSystem: true,
+    leadVisibilityScope: 'company',
+    permissions: [
+      { module: 'dashboard', actions: ['view'] },
+    ],
+  },
+  {
     name: 'Management / Viewer',
     slug: 'management_viewer',
     description: 'Executive viewer with read-only access to company dashboards and operational reports. No record modification permitted.',

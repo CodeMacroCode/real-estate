@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
@@ -16,6 +17,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'leads', 'view')) {
+      return errorResponse('Forbidden: You lack permission to view leads', 403);
     }
 
     await connectToDatabase();
@@ -72,6 +77,10 @@ export async function PUT(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'leads', 'edit')) {
+      return errorResponse('Forbidden: You lack permission to edit leads', 403);
     }
 
     await connectToDatabase();
@@ -155,6 +164,10 @@ export async function DELETE(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'leads', 'delete')) {
+      return errorResponse('Forbidden: You lack permission to delete leads', 403);
     }
 
     await connectToDatabase();

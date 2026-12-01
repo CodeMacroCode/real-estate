@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
@@ -24,6 +25,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "website_cms", "view")) {
+      return errorResponse("Forbidden: You lack permission to view website settings", 403);
     }
 
     const { searchParams } = new URL(req.url);
@@ -66,9 +71,13 @@ export async function PATCH(req: NextRequest) {
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "website_cms", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit website settings", 403);
+    }
+
     const roleSlug = authContext.role.slug;
     const isSuperAdmin = roleSlug === "super_admin";
-    const isAdmin = roleSlug === "admin";
+    const isAdmin = isAgencyAdminRole(roleSlug);
 
     if (!isSuperAdmin && !isAdmin) {
       return errorResponse("Only administrators can configure website domain URLs", 403);
@@ -77,7 +86,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const { targetAdminId, agencyName, agencySlug, customDomain } = body;
 
-    let updateUserId = authContext.user._id;
+    let updateUserId = getAgencyAdminId(authContext.user, roleSlug) || authContext.user._id;
     if (isSuperAdmin && targetAdminId) {
       updateUserId = targetAdminId;
     }

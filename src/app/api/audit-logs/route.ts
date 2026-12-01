@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
-import { hasPermission } from '@/policies/permissionPolicy';
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from '@/policies/permissionPolicy';
 import { getAuditLogs } from '@/services/auditService';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
 import { AuditAction } from '@/types';
@@ -29,7 +29,8 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get('endDate') ? new Date(searchParams.get('endDate')!) : undefined;
 
     const isSuperAdmin = authContext.role.slug === 'super_admin';
-    const isAdmin = authContext.role.slug === 'admin';
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
 
     let parentAdminId: string | undefined = undefined;
     let excludeSuperAdmin = false;
@@ -50,10 +51,10 @@ export async function GET(req: NextRequest) {
       } else if (userId) {
         // Specific sub-role staff member under this admin
         targetUserIdToFilter = userId;
-        parentAdminId = authContext.user._id.toString();
+        parentAdminId = agencyAdminId;
       } else {
         // All activity under this admin (admin + their staff)
-        parentAdminId = authContext.user._id.toString();
+        parentAdminId = agencyAdminId;
       }
     } else if (isSuperAdmin) {
       if (scope === 'own') {

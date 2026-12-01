@@ -8,6 +8,7 @@ import { Booking } from "@/models/Booking";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
 import { recalculateProjectCounters } from "@/services/projectService";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "edit")) {
+      return errorResponse("Forbidden: You lack permission to update project unit status", 403);
     }
 
     const { unitId } = await params;

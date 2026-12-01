@@ -43,6 +43,8 @@ import {
   ExportableBooking,
   exportBookingsReport,
 } from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface BookingItem {
   _id: string;
@@ -88,6 +90,11 @@ interface BookingItem {
 }
 
 export default function BookingsClient({ user, role }: { user: any; role: any }) {
+  const { role: authRole } = useAuth();
+  const effectiveRole = authRole || role;
+  const canEditBooking = hasPermission(effectiveRole, "bookings_transactions", "edit");
+  const canExportBooking = hasPermission(effectiveRole, "bookings_transactions", "export");
+
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [exportingFormat, setExportingFormat] =
@@ -345,11 +352,13 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={loading}
-          />
+          {canExportBooking && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={loading}
+            />
+          )}
         </div>
       </div>
 
@@ -727,7 +736,8 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
                   </div>
 
                   {/* Status Switcher Actions */}
-                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                  {canEditBooking && (
+                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                     <div className="text-xs font-bold text-slate-800">Update Booking Status</div>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
@@ -776,6 +786,7 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
                       </button>
                     </div>
                   </div>
+                  )}
                 </div>
               )}
 
@@ -783,7 +794,8 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
               {activeTab === "payments" && (
                 <div className="space-y-6">
                   {/* Record New Payment Form */}
-                  <form onSubmit={handleRecordPayment} className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
+                  {canEditBooking && (
+                    <form onSubmit={handleRecordPayment} className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
                     <div className="font-bold text-xs text-blue-900 flex items-center gap-1.5">
                       <CreditCard className="size-4 text-blue-600" />
                       <span>Record Payment Transaction / Installment</span>
@@ -877,6 +889,7 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
                       </button>
                     </div>
                   </form>
+                  )}
 
                   {/* Payment History Ledger */}
                   <div className="space-y-2">
@@ -924,7 +937,8 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
               {activeTab === "documents" && (
                 <div className="space-y-6">
                   {/* Upload File to Locker Form */}
-                  <form onSubmit={handleUploadDocument} className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+                  {canEditBooking && (
+                    <form onSubmit={handleUploadDocument} className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
                     <div className="font-bold text-xs text-indigo-900 flex items-center gap-1.5">
                       <Upload className="size-4 text-indigo-600" />
                       <span>Upload KYC / Agreement / Payment Receipt to Locker</span>
@@ -964,6 +978,7 @@ export default function BookingsClient({ user, role }: { user: any; role: any })
                       </button>
                     </div>
                   </form>
+                  )}
 
                   {/* Document Locker Gallery */}
                   <div className="space-y-3">

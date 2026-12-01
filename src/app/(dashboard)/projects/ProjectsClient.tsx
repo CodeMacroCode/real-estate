@@ -58,6 +58,8 @@ import {
   ExportableProject,
   exportProjectsReport,
 } from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface ProjectsClientProps {
   initialProjects: SsrProjectItem[];
@@ -82,6 +84,11 @@ export function ProjectsClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateProject = hasPermission(role, "projects", "create");
+  const canEditProject = hasPermission(role, "projects", "edit");
+  const canExportProject = hasPermission(role, "projects", "export");
+  const canPublishProject = hasPermission(role, "projects", "publish");
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [projectTypeFilter, setProjectTypeFilter] = useState(searchParams.get("projectType") || "ALL");
@@ -763,23 +770,27 @@ export function ProjectsClient({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={isPending}
-          />
+          {canExportProject && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              refreshMasterOptions();
-              setIsCreateModalOpen(true);
-            }}
-            className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-          >
-            <Plus className="size-4" />
-            Create New Project
-          </button>
+          {canCreateProject && (
+            <button
+              type="button"
+              onClick={() => {
+                refreshMasterOptions();
+                setIsCreateModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Create New Project
+            </button>
+          )}
         </div>
       </div>
 
@@ -968,28 +979,41 @@ export function ProjectsClient({
                   </TableCell>
                   <TableCell className="text-center whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={togglingPublishProjectId === p._id}
-                        onClick={() => handleTogglePublish(p)}
-                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          p.isPublishedOnWebsite
-                            ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
-                            : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
-                        }`}
-                        title={p.isPublishedOnWebsite ? "Click to take project offline" : "Click to publish project to website portal"}
-                      >
-                        {togglingPublishProjectId === p._id ? (
-                          <Loader2 className="size-3 animate-spin text-current" />
-                        ) : (
+                      {canPublishProject ? (
+                        <button
+                          type="button"
+                          disabled={togglingPublishProjectId === p._id}
+                          onClick={() => handleTogglePublish(p)}
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                            p.isPublishedOnWebsite
+                              ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
+                              : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
+                          }`}
+                          title={p.isPublishedOnWebsite ? "Click to take project offline" : "Click to publish project to website portal"}
+                        >
+                          {togglingPublishProjectId === p._id ? (
+                            <Loader2 className="size-3 animate-spin text-current" />
+                          ) : (
+                            <Globe className={`size-3 ${p.isPublishedOnWebsite ? "text-emerald-600" : "text-slate-400"}`} />
+                          )}
+                          {togglingPublishProjectId === p._id
+                            ? "Updating..."
+                            : p.isPublishedOnWebsite
+                              ? "Live on Web"
+                              : "Offline"}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                            p.isPublishedOnWebsite
+                              ? "text-emerald-700 bg-emerald-50 border-emerald-300"
+                              : "text-slate-500 bg-slate-50 border-slate-200"
+                          }`}
+                        >
                           <Globe className={`size-3 ${p.isPublishedOnWebsite ? "text-emerald-600" : "text-slate-400"}`} />
-                        )}
-                        {togglingPublishProjectId === p._id
-                          ? "Updating..."
-                          : p.isPublishedOnWebsite
-                            ? "Live on Web"
-                            : "Offline"}
-                      </button>
+                          {p.isPublishedOnWebsite ? "Live on Web" : "Offline"}
+                        </span>
+                      )}
 
                       {p.isPublishedOnWebsite && (
                         <a
@@ -1058,14 +1082,16 @@ export function ProjectsClient({
                           <FileText className="size-4" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(p)}
-                        className="p-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
-                        title="Edit Project Details"
-                      >
-                        <Edit className="size-4" />
-                      </button>
+                      {canEditProject && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(p)}
+                          className="p-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
+                          title="Edit Project Details"
+                        >
+                          <Edit className="size-4" />
+                        </button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

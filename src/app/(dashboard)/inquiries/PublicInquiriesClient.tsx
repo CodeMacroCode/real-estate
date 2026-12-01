@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/ExportReportMenu";
 import { fetchAllPaginatedExportItems } from "@/lib/export/tabularReportExport";
 import { exportInquiriesReport } from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 import {
   Table,
   TableHeader,
@@ -66,6 +68,8 @@ export default function PublicInquiriesClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canExportEnquiries = hasPermission(role, "enquiries", "export");
   const [exportingFormat, setExportingFormat] =
     useState<ExportReportFormat | null>(null);
 
@@ -249,11 +253,13 @@ export default function PublicInquiriesClient({
             </select>
           </div>
 
-          <ExportReportMenu
-            onExport={handleExportReport}
-            exportingFormat={exportingFormat}
-            disabled={isPending}
-          />
+          {canExportEnquiries && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
         </div>
       </div>
 
