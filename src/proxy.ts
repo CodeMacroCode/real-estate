@@ -10,6 +10,7 @@ const PUBLIC_PATHS = [
   "/api/auth/login",
   "/portal-properties",
   "/portal-projects",
+  "/portal-about",
   "/portal-contact",
   "/forms",
   "/api/forms/submit",
