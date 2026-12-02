@@ -168,7 +168,17 @@ export async function DELETE(
       );
     }
 
-    await CustomForm.findByIdAndDelete(id);
+    await CustomForm.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          isActive: false,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

@@ -21,11 +21,15 @@ import {
   Loader2,
   HelpCircle,
   X,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { toast } from "sonner";
 import { isPlatformHost, normalizeHostname } from "@/lib/domains/normalize";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 export interface DomainItem {
   _id: string;
@@ -206,6 +210,7 @@ export function DomainsClient({
   const [busyDomainId, setBusyDomainId] = useState<string | null>(null);
   const [confirmDeleteDomain, setConfirmDeleteDomain] = useState<DomainItem | null>(null);
   const [copiedHost, setCopiedHost] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
 
   const clientValidationError = useMemo(
     () => validateDomainInput(hostname),
@@ -234,6 +239,9 @@ export function DomainsClient({
         }
         if (isSuperAdmin) {
           params.set("includeAgencies", "true");
+        }
+        if (showTrash) {
+          params.set("deleted", "true");
         }
         params.set("limit", "100");
 
@@ -309,8 +317,27 @@ export function DomainsClient({
         setRefreshing(false);
       }
     },
-    [searchQuery, statusFilter, agencyFilter, isSuperAdmin]
+    [searchQuery, statusFilter, agencyFilter, isSuperAdmin, showTrash]
   );
+
+  const handleRestoreDomain = async (domain: DomainItem) => {
+    setBusyDomainId(domain._id);
+    try {
+      const res = await fetch(`/api/domains/${domain._id}/restore`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore domain");
+      }
+      toast.success(`Restored ${domain.hostname}`);
+      await fetchDomainsAndAgencies(true);
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring domain");
+    } finally {
+      setBusyDomainId(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -361,6 +388,10 @@ export function DomainsClient({
         body: JSON.stringify(body),
       });
       const json = await res.json();
+
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
 
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to add custom domain");
@@ -427,6 +458,21 @@ export function DomainsClient({
       setBusyDomainId(null);
     }
   };
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setHostname("");
+    setIsPrimaryNew(false);
+    setHostnameTouched(false);
+    setFormSubmitted(false);
+    toast.success("Custom domain restored successfully.");
+    await fetchDomainsAndAgencies(true);
+  });
 
   const handleDeleteDomain = async (domain: DomainItem) => {
     setBusyDomainId(domain._id);
@@ -755,6 +801,11 @@ export function DomainsClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <TrashToggleButton
+              showTrash={showTrash}
+              onToggle={() => setShowTrash((v) => !v)}
+              className="h-9 px-3 text-xs"
+            />
             {isSuperAdmin && (
               <div className="flex items-center gap-1.5">
                 <Building2 className="h-4 w-4 text-slate-400" aria-hidden="true" />
@@ -976,7 +1027,21 @@ export function DomainsClient({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                        {canEdit || canDelete ? (
+                        {showTrash ? (
+                          (canCreate || canDelete) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreDomain(domain)}
+                              disabled={isBusy}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{isBusy ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : canEdit || canDelete ? (
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {canEdit && !domain.isPrimary && (
                               <button
@@ -1233,6 +1298,13 @@ export function DomainsClient({
           </div>
         </div>
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
-import { hasPermission } from "@/policies/permissionPolicy";
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { getUserById, updateUser, deleteUser } from "@/services/userService";
 import { updateStaffSchema, formatZodError } from "@/lib/validation/schemas";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
@@ -33,7 +33,8 @@ export async function GET(
     }
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
 
     // Must not be admin or super_admin
     if (
@@ -43,11 +44,12 @@ export async function GET(
       return errorResponse("Staff member not found", 404);
     }
 
-    // If Admin, ensure target staff belongs to their sub-roles
+    // If Admin/Sub Admin, ensure target staff belongs to their agency (and for sub_admin, created by them)
     if (isAdmin) {
       if (
-        (staffMember as any).parentAdminId?.toString() !==
-        authContext.user._id.toString()
+        (staffMember as any).parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === "sub_admin" &&
+          (staffMember as any).createdBy?.toString() !== authContext.user._id.toString())
       ) {
         return errorResponse(
           "Forbidden: You can only view staff within your delegated sub-roles",
@@ -107,13 +109,15 @@ export async function PUT(
     }
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
 
-    // If Admin, verify ownership
+    // If Admin/Sub Admin, verify ownership
     if (isAdmin) {
       if (
-        existingStaff.parentAdminId?.toString() !==
-        authContext.user._id.toString()
+        existingStaff.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === "sub_admin" &&
+          existingStaff.createdBy?.toString() !== authContext.user._id.toString())
       ) {
         return errorResponse(
           "Forbidden: You can only edit staff within your delegated sub-roles",
@@ -140,7 +144,19 @@ export async function PUT(
       }
 
       if (isAdmin) {
-        const allowedRoles = authContext.user.allowedSubRoles || [];
+        let allowedRoles: string[] = authContext.user.allowedSubRoles || [];
+        if (
+          authContext.role.slug === "sub_admin" &&
+          agencyAdminId &&
+          allowedRoles.length === 0
+        ) {
+          const parentAdmin = await User.findById(agencyAdminId)
+            .select("allowedSubRoles")
+            .lean();
+          allowedRoles = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+            (s: string) => s !== "sub_admin",
+          );
+        }
         if (!allowedRoles.includes(newRole.slug)) {
           return errorResponse(
             `Forbidden: You are not authorized to assign sub-role '${newRole.name}'`,
@@ -226,11 +242,13 @@ export async function DELETE(
       return errorResponse("Forbidden: Target is not a staff member", 403);
     }
 
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
     if (
       isAdmin &&
-      existingStaff.parentAdminId?.toString() !==
-        authContext.user._id.toString()
+      (existingStaff.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === "sub_admin" &&
+          existingStaff.createdBy?.toString() !== authContext.user._id.toString()))
     ) {
       return errorResponse(
         "Forbidden: You can only delete staff within your delegated sub-roles",

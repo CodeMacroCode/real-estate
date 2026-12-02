@@ -29,7 +29,7 @@ export default async function CustomFormsPage() {
 
   try {
     if (isSuperAdmin) {
-      const rawForms = await CustomForm.find().sort({ createdAt: -1 }).lean();
+      const rawForms = await CustomForm.find({ isDeleted: { $ne: true } }).sort({ createdAt: -1 }).lean();
       const rawAssignments = await FormAdminAssignment.find()
         .populate('adminId', 'name email designation branch')
         .populate('formId', 'name version fields')

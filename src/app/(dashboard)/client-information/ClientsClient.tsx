@@ -27,7 +27,9 @@ import {
   Trash2,
   Eye,
   Copy,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { SafeUser } from "@/types";
 import Lead360Modal from "@/components/Lead360Modal";
@@ -91,6 +93,8 @@ export default function ClientsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [totalVerifiedClients, setTotalVerifiedClients] = useState(0);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // 1. 360 Degree View Modal
   const [selectedLeadIdFor360, setSelectedLeadIdFor360] = useState<
@@ -137,10 +141,28 @@ export default function ClientsPage() {
       });
       if (search) params.append("search", search);
       if (statusFilter) params.append("status", statusFilter);
+      if (showTrash) params.append("deleted", "true");
       return params;
     },
-    [search, statusFilter],
+    [search, statusFilter, showTrash],
   );
+
+  const handleRestoreClient = async (clientId: string) => {
+    setRestoringId(clientId);
+    try {
+      const res = await fetch(`/api/clients/${clientId}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore client");
+      }
+      toast.success("Client restored successfully");
+      await fetchClients();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring client");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   // Fetch Clients
   const fetchClients = useCallback(async () => {
@@ -406,6 +428,14 @@ export default function ClientsPage() {
             />
           )}
 
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+          />
+
           <button
             type="button"
             onClick={() => fetchClients()}
@@ -418,7 +448,7 @@ export default function ClientsPage() {
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
-          {canCreateClient && (
+          {canCreateClient && !showTrash && (
             <button
               type="button"
               onClick={() => {
@@ -605,6 +635,23 @@ export default function ClientsPage() {
                     {/* ROW ACTIONS (MessageSquare, Mail, EyeIcon, Pencil, Trash2) */}
                     <TableCell className="text-center">
                       <div className="flex items-center justify-center gap-1">
+                        {showTrash ? (
+                          (canCreateClient || canDeleteClient) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreClient(c._id)}
+                              disabled={restoringId === c._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                              title="Restore deleted client"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{restoringId === c._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-300 text-xs select-none">—</span>
+                          )
+                        ) : (
+                        <>
                         {/* 1. Quick Messaging Dialog (<MessageSquare />) */}
                         <button
                           type="button"
@@ -671,6 +718,8 @@ export default function ClientsPage() {
                           >
                             <Trash2 className="size-4" />
                           </button>
+                        )}
+                        </>
                         )}
                       </div>
                     </TableCell>

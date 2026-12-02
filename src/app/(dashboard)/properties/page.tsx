@@ -34,6 +34,7 @@ export default async function PropertiesPage({
   const endDate = params.endDate;
   const page = parseInt(params.page || "1", 10);
   const limit = parseInt(params.limit || "20", 10);
+  const deleted = params.deleted === "true";
 
   // SSR Data Preload: Direct MongoDB query with multi-tenant scoping and populated Owner/Project
   const [propertiesResult, masterOptions] = await Promise.all([
@@ -49,6 +50,7 @@ export default async function PropertiesPage({
       endDate,
       page,
       limit,
+      deleted,
     }),
     getSsrMasterOptions({
       userId: authContext.user._id,

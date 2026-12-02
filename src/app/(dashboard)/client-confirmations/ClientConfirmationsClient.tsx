@@ -18,7 +18,9 @@ import {
   MessageSquare,
   Receipt,
   History,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { Spinner } from "@/components/ui/Spinner";
 import {
   SearchableSelect,
@@ -71,6 +73,7 @@ interface ClientConfirmationItem {
 export default function ClientConfirmationsPage() {
   const { role } = useAuth();
   const canCreateConfirmation = hasPermission(role, "bookings_transactions", "create");
+  const canDeleteConfirmation = hasPermission(role, "bookings_transactions", "delete");
   const canExportConfirmation = hasPermission(role, "bookings_transactions", "export");
 
   const [confirmations, setConfirmations] = useState<ClientConfirmationItem[]>(
@@ -92,6 +95,8 @@ export default function ClientConfirmationsPage() {
   }>({ start: null, end: null });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Modals
   const [isOpen, setIsOpen] = useState(false);
@@ -142,6 +147,10 @@ export default function ClientConfirmationsPage() {
         );
       }
 
+      if (showTrash) {
+        params.append("deleted", "true");
+      }
+
       const url = params.toString()
         ? `/api/client-confirmations?${params.toString()}`
         : "/api/client-confirmations";
@@ -162,7 +171,26 @@ export default function ClientConfirmationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [dateRange]);
+  }, [dateRange, showTrash]);
+
+  const handleRestoreConfirmation = async (id: string) => {
+    setRestoringId(id);
+    try {
+      const res = await fetch(`/api/client-confirmations/${id}/restore`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore confirmation");
+      }
+      toast.success("Confirmation restored successfully");
+      await fetchConfirmations();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring confirmation");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const fetchAppointments = useCallback(async (query: string = "") => {
     try {
@@ -334,6 +362,15 @@ export default function ClientConfirmationsPage() {
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+            className="h-9 px-3 text-xs"
+          />
+
           {canExportConfirmation && (
             <ExportReportMenu
               onExport={handleExportReport}
@@ -352,7 +389,7 @@ export default function ClientConfirmationsPage() {
             <span>Refresh</span>
           </button>
 
-          {canCreateConfirmation && (
+          {canCreateConfirmation && !showTrash && (
             <button
               onClick={() => setIsOpen(true)}
               className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition shadow-xs whitespace-nowrap"
@@ -608,6 +645,23 @@ export default function ClientConfirmationsPage() {
                     {/* ROW ACTIONS (Quotation, Invoice, 360, Edit, Delete) */}
                     <TableCell className="text-center">
                       <div className="flex items-center justify-center gap-1">
+                        {showTrash ? (
+                          (canCreateConfirmation || canDeleteConfirmation) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreConfirmation(item._id)}
+                              disabled={restoringId === item._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                              title="Restore deleted confirmation"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>{restoringId === item._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : (
+                        <>
                         {/* 1. Lead 360 Activity Timeline (<History />) */}
                         {item.leadId?._id && (
                           <button
@@ -636,6 +690,8 @@ export default function ClientConfirmationsPage() {
                               <Receipt className="size-4" />
                             </a>
                           )}
+                        </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

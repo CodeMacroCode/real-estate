@@ -608,7 +608,8 @@ export async function getPublicProjects(
 
   const query: FilterQuery<IProjectDocument> = {
     isPublishedOnWebsite: true,
-  };
+    isDeleted: { $ne: true },
+  } as any;
 
   if (params.adminId) {
     query.adminId = params.adminId;

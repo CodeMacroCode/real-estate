@@ -8,6 +8,7 @@ import { Lead } from "@/models/Lead";
 import { Appointment } from "@/models/Appointment";
 import { ClientConfirmation } from "@/models/ClientConfirmation";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import mongoose from "mongoose";
 
 export const dynamic = "force-dynamic";
@@ -79,10 +80,12 @@ export async function GET(req: NextRequest) {
     }
 
     // Base scope query for counting total verified clients in scope (without search/status filter constraints)
-    const baseScopeQuery: any = {};
+    const deletedOnly = searchParams.get("deleted") === "true";
+    const baseScopeQuery: any = { isDeleted: { $ne: true } };
     if (query.adminId) {
       baseScopeQuery.adminId = query.adminId;
     }
+    query.isDeleted = deletedOnly ? true : { $ne: true };
 
     const [clients, total, totalVerified] = await Promise.all([
       Client.find(query)
@@ -157,6 +160,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (existingClient) {
+      if ((existingClient as any).isDeleted) {
+        return softDeleteConflictResponse({
+          message: `A deleted client '${existingClient.clientName}' (${phone.trim()}) already exists. Would you like to restore it?`,
+          deletedRecord: {
+            _id: existingClient._id.toString(),
+            label: `${existingClient.clientName} (${phone.trim()})`,
+            deletedAt: (existingClient as any).deletedAt,
+          },
+          restoreEndpoint: `/api/clients/${existingClient._id.toString()}/restore`,
+        });
+      }
       return errorResponse(
         `A client with phone number ${phone.trim()} already exists (${existingClient.clientName})`,
         409

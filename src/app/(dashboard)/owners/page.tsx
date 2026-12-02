@@ -28,6 +28,7 @@ export default async function OwnersPage({
   const ownershipType = params.ownershipType;
   const page = parseInt(params.page || "1", 10);
   const limit = parseInt(params.limit || "20", 10);
+  const deleted = params.deleted === "true";
 
   // SSR Data Preload: Direct MongoDB execution with Multi-Tenant Scoping
   const { owners, pagination } = await getSsrOwners({
@@ -37,6 +38,7 @@ export default async function OwnersPage({
     ownershipType,
     page,
     limit,
+    deleted,
   });
 
   return (

@@ -187,7 +187,16 @@ export async function DELETE(
       return errorResponse('Only SuperAdmin or the owning Admin can delete leads', 403);
     }
 
-    await Lead.findByIdAndDelete(id);
+    await Lead.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

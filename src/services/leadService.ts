@@ -38,7 +38,7 @@ export async function getLeadsServerSide(
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
 
-  const query: any = {};
+  const query: any = { isDeleted: { $ne: true } };
 
   if (isSuperAdmin) {
     if (adminFilter) {

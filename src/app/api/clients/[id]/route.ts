@@ -209,7 +209,16 @@ export async function DELETE(
     }
 
     const clientIdStr = client._id.toString();
-    await Client.findByIdAndDelete(client._id);
+    await Client.updateOne(
+      { _id: client._id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

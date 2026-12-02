@@ -127,19 +127,19 @@ const ROLE_DEFINITIONS: RoleDefinition[] = [
     leadVisibility: 'company (within parent Admin agency, overridable per user)',
     configuredBy: 'Created & configured by parent Admin on /staff and /roles (subject to Admin ceiling)',
     summary:
-      'Custom-permission administrator created by an Admin under their own agency. Starts with minimal baseline access and receives any combination of modules granted by the parent Admin.',
+      'Delegated administrator created by an Admin under their own agency. Has access to all CRM modules by default and can be customized by the parent Admin via /roles.',
     powersAndRoutes: [
-      'Accesses any agency CRM, inventory, CMS, audit, or settings modules explicitly granted by their parent Admin',
+      'Has access to all agency CRM, inventory, CMS, audit, and settings modules by default',
       'Company-wide lead visibility within their parent Admin’s agency by default',
-      'Can view agency dashboard and any modules enabled in their custom permissions matrix',
+      'Can view agency dashboard and manage staff/permissions if granted within their agency',
     ],
     restrictionsAndCeiling: [
-      'Cannot hold permissions beyond their parent Admin’s own permission ceiling',
+      'Customizing permissions in /roles is capped by the parent Admin’s own permission ceiling',
       'Cannot access Super Admin routes (/users, /custom-forms)',
       'Scoped strictly to their parent Admin’s agency (parentAdminId)',
     ],
     baselinePermissions: [
-      { module: 'dashboard', actions: 'view (additional modules granted via /roles)' },
+      { module: 'All CRM Modules', actions: 'view, create, edit, delete, export, assign, publish, approve (customizable via /roles)' },
     ],
     comparison: {
       userStaffManagement: 'Per custom permissions (scoped to agency)',

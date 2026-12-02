@@ -5,6 +5,7 @@ import { hasPermission } from "@/policies/permissionPolicy";
 import { MasterOption, MasterCategory } from "@/models/MasterOption";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrMasterOptionsPaginated } from "@/services/masterService";
 
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
     const category = searchParams.get("category") as MasterCategory | null;
     const includeInactive = searchParams.get("includeInactive") === "true";
     const search = searchParams.get("search") || undefined;
+    const deleted = searchParams.get("deleted") === "true";
 
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "10", 10);
@@ -66,6 +68,7 @@ export async function GET(req: NextRequest) {
       search,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.options, 200, result.pagination);
@@ -163,6 +166,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (existing) {
+      if ((existing as any).isDeleted) {
+        return softDeleteConflictResponse({
+          message: `A deleted master option '${existing.label}' (${sanitizedValue}) already exists in this category. Would you like to restore it?`,
+          deletedRecord: {
+            _id: existing._id.toString(),
+            label: `${existing.label} (${sanitizedValue})`,
+            deletedAt: (existing as any).deletedAt,
+          },
+          restoreEndpoint: `/api/masters/${existing._id.toString()}/restore`,
+        });
+      }
       return errorResponse(
         `A master option with value '${sanitizedValue}' already exists in this category`,
         409,

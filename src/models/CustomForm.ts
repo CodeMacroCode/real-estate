@@ -30,6 +30,9 @@ export interface FormField {
 }
 
 export interface ICustomFormDocument extends Document {
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   _id: Types.ObjectId;
   name: string;
   description?: string;
@@ -106,6 +109,9 @@ const CustomFormSchema = new Schema<ICustomFormDocument>(
       type: Boolean,
       default: true,
     },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }
 );

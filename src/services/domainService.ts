@@ -9,6 +9,7 @@ import {
   isValidHostname,
   normalizeHostname,
 } from "@/lib/domains/normalize";
+import { SoftDeletedDuplicateError } from "@/lib/softDelete";
 
 const CACHE_TTL_MS = 60_000;
 const ALLOWED_AGENCY_ROLE_SLUGS = new Set(["admin", "super_admin"]);
@@ -58,6 +59,7 @@ export interface ListDomainsFilters {
   isActive?: boolean;
   page?: number;
   limit?: number;
+  deleted?: boolean;
 }
 
 export interface ListDomainsResult {
@@ -231,6 +233,7 @@ export async function resolveTenantByHostname(
   const domain = await AgencyDomain.findOne({
     hostname,
     isActive: true,
+    isDeleted: { $ne: true },
   }).lean();
 
   if (!domain) {
@@ -275,7 +278,9 @@ export async function listDomains(
 ): Promise<ListDomainsResult> {
   await connectToDatabase();
 
-  const query: FilterQuery<IAgencyDomainDocument> = {};
+  const query: FilterQuery<IAgencyDomainDocument> = {
+    isDeleted: filters.deleted ? true : { $ne: true },
+  } as any;
 
   if (filters.agencyId) {
     if (!mongoose.Types.ObjectId.isValid(filters.agencyId)) {
@@ -344,8 +349,18 @@ export async function createDomain(
   const agencyObjectId = await assertValidActiveAgency(input.agencyId);
   const hostname = validateAndNormalizeHostname(input.hostname);
 
-  const existing = await AgencyDomain.findOne({ hostname }).select("_id").lean();
+  const existing = await AgencyDomain.findOne({ hostname }).select("_id hostname isDeleted deletedAt").lean();
   if (existing) {
+    if ((existing as any).isDeleted) {
+      throw new SoftDeletedDuplicateError(
+        `A deleted domain '${hostname}' already exists. Would you like to restore it?`,
+        {
+          _id: existing._id.toString(),
+          label: hostname,
+          deletedAt: (existing as any).deletedAt,
+        },
+      );
+    }
     throw new DomainServiceError(
       `Hostname "${hostname}" is already registered.`,
       409,
@@ -488,7 +503,18 @@ export async function deleteDomain(id: string): Promise<AgencyDomainDTO> {
 
   await connectToDatabase();
 
-  const deleted = await AgencyDomain.findByIdAndDelete(id)
+  const deleted = await AgencyDomain.findByIdAndUpdate(
+    id,
+    {
+      $set: {
+        isDeleted: true,
+        isActive: false,
+        isPrimary: false,
+        deletedAt: new Date(),
+      },
+    },
+    { new: true },
+  )
     .populate("agencyId", "name email agencyName agencySlug")
     .lean();
 
@@ -499,6 +525,37 @@ export async function deleteDomain(id: string): Promise<AgencyDomainDTO> {
   invalidateDomainCache(deleted.hostname);
 
   return serializeDomain(deleted);
+}
+
+export async function restoreDomain(id: string): Promise<AgencyDomainDTO> {
+  if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+    throw new DomainServiceError("Invalid domain ID.", 400);
+  }
+
+  await connectToDatabase();
+
+  const restored = await AgencyDomain.findByIdAndUpdate(
+    id,
+    {
+      $set: {
+        isDeleted: false,
+        isActive: true,
+        deletedAt: null,
+        deletedBy: null,
+      },
+    },
+    { new: true },
+  )
+    .populate("agencyId", "name email agencyName agencySlug")
+    .lean();
+
+  if (!restored) {
+    throw new DomainServiceError("Domain not found.", 404);
+  }
+
+  invalidateDomainCache(restored.hostname);
+
+  return serializeDomain(restored);
 }
 
 /**

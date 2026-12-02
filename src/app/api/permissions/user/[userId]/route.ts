@@ -48,7 +48,11 @@ export async function GET(
 
     // Admin boundary check
     if (isAdmin) {
-      if (targetUser.parentAdminId?.toString() !== agencyAdminId) {
+      if (
+        targetUser.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === 'sub_admin' &&
+          targetUser.createdBy?.toString() !== authContext.user._id.toString())
+      ) {
         return errorResponse('Forbidden: You can only view permissions of staff under your administration', 403);
       }
     }
@@ -125,7 +129,11 @@ export async function PUT(
       // SuperAdmin has full authority to configure Admin or any staff member
     } else if (isAdmin) {
       // Admin / Sub Admin configuring a Sub-Role Staff member
-      if (targetUser.parentAdminId?.toString() !== agencyAdminId) {
+      if (
+        targetUser.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === 'sub_admin' &&
+          targetUser.createdBy?.toString() !== authContext.user._id.toString())
+      ) {
         return errorResponse('Forbidden: You can only customize permissions of staff in your directory', 403);
       }
 

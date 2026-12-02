@@ -27,7 +27,9 @@ import {
   Users,
   UserPlus,
   Loader2,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import ScheduleAppointmentModal from "./ScheduleAppointmentModal";
 import BulkImportLeadsModal from "./BulkImportLeadsModal";
 import Lead360Modal from "@/components/Lead360Modal";
@@ -50,6 +52,8 @@ import { SafeUser } from "@/types";
 import { FormField } from "@/models/CustomForm";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { toast } from "sonner";
 import {
   Table,
@@ -187,6 +191,8 @@ export function LeadsClient({
   // Pagination
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [totalPages, setTotalPages] = useState(initialTotalPages || 1);
   const [totalCount, setTotalCount] = useState(initialTotalCount || (initialLeads ? initialLeads.length : 0));
 
@@ -433,6 +439,7 @@ export function LeadsClient({
       if (statusFilter) params.append("status", statusFilter);
       if (sourceFilter) params.append("source", sourceFilter);
       if (selectedAdminId) params.append("adminId", selectedAdminId);
+      if (showTrash) params.append("deleted", "true");
       if (dateRange.startStr || (dateRange.start && !isNaN(dateRange.start.getTime()))) {
         params.append(
           "startDate",
@@ -461,11 +468,40 @@ export function LeadsClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, dateRange]);
+  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, dateRange, showTrash]);
+
+  const handleRestoreLead = async (leadId: string) => {
+    setRestoringId(leadId);
+    try {
+      const res = await fetch(`/api/leads/${leadId}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore lead");
+      }
+      toast.success("Lead restored successfully");
+      await fetchLeads();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring lead");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   useEffect(() => {
     fetchLeads();
   }, [fetchLeads]);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsModalOpen(false);
+    toast.success("Lead restored successfully");
+    await fetchLeads();
+  });
 
   const fetchAllFilteredLeadsForExport = useCallback(async () => {
     const buildParams = (targetPage: number) => {
@@ -741,6 +777,9 @@ export function LeadsClient({
       });
 
       const json = await res.json();
+      if (modalMode === "create" && checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (json.success) {
         setIsModalOpen(false);
         fetchLeads();
@@ -772,6 +811,9 @@ export function LeadsClient({
         }),
       });
       const json = await res.json();
+      if (modalMode === "create" && checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (json.success) {
         setIsAssignOpen(false);
         setSelectedLeadForAssign(null);
@@ -901,6 +943,15 @@ export function LeadsClient({
             />
           )}
 
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+            className="h-9 px-3 text-xs"
+          />
+
           <button
             onClick={() => fetchLeads()}
             className="flex h-9 items-center gap-1.5 px-3 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition shadow-xs whitespace-nowrap"
@@ -909,7 +960,7 @@ export function LeadsClient({
             <span>Refresh</span>
           </button>
 
-          {canCreateLead && (
+          {canCreateLead && !showTrash && (
             <button
               onClick={handleOpenAddModal}
               className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition shadow-xs whitespace-nowrap"
@@ -1205,7 +1256,22 @@ export function LeadsClient({
                     <TableCell className="whitespace-nowrap">{getStatusBadge(lead.status)}</TableCell>
 
                     <TableCell className="text-center">
-                      {!canScheduleAppointment &&
+                      {showTrash ? (
+                        (canCreateLead || canDeleteLead) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreLead(lead._id)}
+                            disabled={restoringId === lead._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                            title="Restore deleted lead"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{restoringId === lead._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 text-xs select-none">—</span>
+                        )
+                      ) : !canScheduleAppointment &&
                       !canAssign &&
                       !canEditLead &&
                       !canViewLead &&
@@ -1852,6 +1918,13 @@ export function LeadsClient({
           onSearchAdmins={fetchAdmins}
         />
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

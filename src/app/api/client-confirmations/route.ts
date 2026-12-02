@@ -34,7 +34,9 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get('endDate');
     const outcome = searchParams.get('outcome')?.trim().toUpperCase();
 
+    const deletedOnly = searchParams.get('deleted') === 'true';
     const query: any = {
+      isDeleted: deletedOnly ? true : { $ne: true },
       clientConfirmation:
         outcome === 'YES' || outcome === 'NO'
           ? outcome

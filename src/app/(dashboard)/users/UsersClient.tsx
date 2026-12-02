@@ -25,7 +25,9 @@ import {
   Copy,
   Check,
   Lock,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
 import {
   StatusBadge,
@@ -53,6 +55,8 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -98,6 +102,8 @@ export function UsersClient({
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -117,6 +123,17 @@ export function UsersClient({
   const [isImpersonateDialogOpen, setIsImpersonateDialogOpen] = useState(false);
   const [superAdminPassword, setSuperAdminPassword] = useState("");
   const [showSuperAdminPassword, setShowSuperAdminPassword] = useState(false);
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsAddModalOpen(false);
+    setSuccessMsg("Admin account restored successfully!");
+    await fetchUsers();
+  });
 
   const togglePasswordVisibility = (userId: string) => {
     setVisiblePasswords((prev) => ({
@@ -202,6 +219,7 @@ export function UsersClient({
       if (searchTerm) params.append("search", searchTerm);
       if (departmentFilter) params.append("department", departmentFilter);
       if (statusFilter) params.append("status", statusFilter);
+      if (showTrash) params.append("deleted", "true");
 
       const res = await fetch(`/api/users?${params.toString()}`);
       const data = await res.json();
@@ -218,7 +236,24 @@ export function UsersClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, searchTerm, departmentFilter, statusFilter]);
+  }, [page, limit, searchTerm, departmentFilter, statusFilter, showTrash]);
+
+  const handleRestoreUser = async (userId: string) => {
+    setRestoringId(userId);
+    try {
+      const res = await fetch(`/api/users/${userId}/restore`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to restore admin");
+      }
+      toast.success("Admin restored successfully");
+      await fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring admin");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const fetchRoles = useCallback(async () => {
     try {
@@ -242,6 +277,7 @@ export function UsersClient({
     searchTerm: "",
     departmentFilter: "",
     statusFilter: "",
+    showTrash: false,
   });
 
   useEffect(() => {
@@ -250,7 +286,8 @@ export function UsersClient({
       prev.page === page &&
       prev.searchTerm === searchTerm &&
       prev.departmentFilter === departmentFilter &&
-      prev.statusFilter === statusFilter
+      prev.statusFilter === statusFilter &&
+      prev.showTrash === showTrash
     ) {
       return;
     }
@@ -259,9 +296,10 @@ export function UsersClient({
       searchTerm,
       departmentFilter,
       statusFilter,
+      showTrash,
     };
     fetchUsers();
-  }, [page, searchTerm, departmentFilter, statusFilter, fetchUsers]);
+  }, [page, searchTerm, departmentFilter, statusFilter, showTrash, fetchUsers]);
 
   const handleOpenAddModal = () => {
     // When Super Admin creates, default to 'admin' role
@@ -342,6 +380,11 @@ export function UsersClient({
         body: JSON.stringify(formData),
       });
       const data = await res.json();
+
+      if (checkSoftDeletedConflict(res.status, data)) {
+        setFormSubmitting(false);
+        return;
+      }
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to create user");
@@ -531,20 +574,29 @@ export function UsersClient({
           </div>
         </div>
 
-        {canCreate && (
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Add New Admin</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+          />
+          {canCreate && !showTrash && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add New Admin</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Users Table Card */}
-      <div className="relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
+      <div className={`relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden ${loading ? "min-h-[260px]" : ""}`}>
         {loading && (
           <LinearProgress className="absolute top-0 left-0 right-0 z-30" />
         )}
@@ -557,10 +609,14 @@ export function UsersClient({
         {users.length === 0 && !loading ? (
           <div className="p-12 min-h-[300px] flex items-center justify-center">
             <EmptyState
-              title="No Staff Members Found"
-              description="No user records match your search or filter criteria."
-              actionLabel={canCreate ? "Add New Staff Member" : undefined}
-              onAction={canCreate ? handleOpenAddModal : undefined}
+              title={showTrash ? "Trash is Empty" : "No Staff Members Found"}
+              description={
+                showTrash
+                  ? "No deleted admin records found."
+                  : "No user records match your search or filter criteria."
+              }
+              actionLabel={canCreate && !showTrash ? "Add New Staff Member" : undefined}
+              onAction={canCreate && !showTrash ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -780,7 +836,22 @@ export function UsersClient({
                     {formatDate(user.joiningDate)}
                   </TableCell>
                   <TableCell className="sticky right-0 z-10 w-[170px] min-w-[170px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
-                    {(currentUserRoleSlug === "super_admin" && canEdit) || canEdit || canDelete ? (
+                    {showTrash ? (
+                      (canCreate || canDelete) ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreUser(user._id)}
+                          disabled={restoringId === user._id}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                          title="Restore deleted admin"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{restoringId === user._id ? "Restoring…" : "Restore"}</span>
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )
+                    ) : (currentUserRoleSlug === "super_admin" && canEdit) || canEdit || canDelete ? (
                       <div className="flex items-center justify-end gap-1.5">
                         {currentUserRoleSlug === "super_admin" && canEdit && (
                           <button
@@ -1653,6 +1724,13 @@ export function UsersClient({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

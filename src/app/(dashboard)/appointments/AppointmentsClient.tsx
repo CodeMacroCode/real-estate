@@ -33,7 +33,9 @@ import {
   Target,
   Globe,
   Upload,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { Spinner } from "@/components/ui/Spinner";
 import {
   SearchableSelect,
@@ -154,6 +156,8 @@ export default function AppointmentsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedAdminId, setSelectedAdminId] = useState("");
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [dateRange, setDateRange] = useState<{
     start: Date | null;
     end: Date | null;
@@ -365,11 +369,29 @@ export default function AppointmentsPage() {
       if (kpiFilter === "pending") params.append("outcome", "PENDING");
       if (kpiFilter === "yes") params.append("outcome", "YES");
       if (kpiFilter === "maybe") params.append("outcome", "MAYBE");
+      if (showTrash) params.append("deleted", "true");
 
       return params;
     },
-    [statusFilter, selectedAdminId, kpiFilter, dateRange],
+    [statusFilter, selectedAdminId, kpiFilter, dateRange, showTrash],
   );
+
+  const handleRestoreAppointment = async (apt: AppointmentItem) => {
+    setRestoringId(apt._id);
+    try {
+      const res = await fetch(`/api/appointments/${apt._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore appointment");
+      }
+      toast.success("Appointment restored successfully");
+      await fetchAppointments();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring appointment");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   // Fetch Appointments
   const fetchAppointments = useCallback(async () => {
@@ -570,6 +592,15 @@ export default function AppointmentsPage() {
     <div className="space-y-6">
       {/* Top Action Toolbar */}
       <div className="flex items-center justify-end gap-2">
+        <TrashToggleButton
+          showTrash={showTrash}
+          onToggle={() => {
+            setShowTrash((v) => !v);
+            setPage(1);
+          }}
+          className="h-9 px-3 text-xs"
+        />
+
         {canExportAppointment && (
           <ExportReportMenu
             onExport={handleExportReport}
@@ -588,7 +619,7 @@ export default function AppointmentsPage() {
           <span>Refresh</span>
         </button>
 
-        {canCreateAppointment && (
+        {canCreateAppointment && !showTrash && (
           <button
             onClick={() => setIsScheduleOpen(true)}
             className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition shadow-xs whitespace-nowrap"
@@ -1155,6 +1186,23 @@ export default function AppointmentsPage() {
                       {/* 11. ACTIONS */}
                       <TableCell className="text-center">
                         <div className="flex items-center justify-center gap-1.5">
+                          {showTrash ? (
+                            (canCreateAppointment || canDeleteAppointment) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreAppointment(apt)}
+                                disabled={restoringId === apt._id}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                                title="Restore deleted appointment"
+                              >
+                                <RotateCcw className="size-3.5" />
+                                <span>{restoringId === apt._id ? "Restoring…" : "Restore"}</span>
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )
+                          ) : (
+                            <>
                           {/* Outcome Status Pill (if outcome present) or Record Decision button */}
                           {apt.outcome === "NO" && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-rose-50 text-rose-600 border border-rose-200">
@@ -1273,6 +1321,8 @@ export default function AppointmentsPage() {
                             >
                               <Trash2 className="size-4" />
                             </button>
+                          )}
+                            </>
                           )}
                         </div>
                       </TableCell>

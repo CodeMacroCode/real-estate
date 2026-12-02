@@ -7,6 +7,7 @@ import { Property } from "@/models/Property";
 import { Owner } from "@/models/Owner";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProperties, calculateInvestmentRoi, shouldAutoUnpublishStatus } from "@/services/propertyService";
 import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrProperties({
       userId: authContext.user._id,
@@ -51,6 +53,7 @@ export async function GET(req: NextRequest) {
       projectId,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.properties, 200, result.pagination);
@@ -124,6 +127,23 @@ export async function POST(req: NextRequest) {
     // Enforce mandatory fields
     if (!title?.trim() || !propertyCategory || !propertyType || !transactionType || !location?.city?.trim()) {
       return errorResponse("Title, category, propertyType, transactionType, and city are mandatory", 400);
+    }
+
+    const deletedProperty = await Property.findOne({
+      adminId: targetAdminId,
+      title: { $regex: new RegExp(`^${title.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+      isDeleted: true,
+    });
+    if (deletedProperty) {
+      return softDeleteConflictResponse({
+        message: `A deleted property '${deletedProperty.title}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedProperty._id.toString(),
+          label: deletedProperty.title,
+          deletedAt: (deletedProperty as any).deletedAt,
+        },
+        restoreEndpoint: `/api/properties/${deletedProperty._id.toString()}/restore`,
+      });
     }
 
     const resolvedAddress = (location.address && location.address.trim()) || `${location.city.trim()} Central`;

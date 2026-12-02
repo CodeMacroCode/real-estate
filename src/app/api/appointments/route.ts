@@ -45,7 +45,8 @@ export async function GET(req: NextRequest) {
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
-    const query: any = {};
+    const deletedOnly = searchParams.get('deleted') === 'true';
+    const query: any = { isDeleted: deletedOnly ? true : { $ne: true } };
 
     if (leadIdParam && mongoose.Types.ObjectId.isValid(leadIdParam)) {
       query.leadId = new mongoose.Types.ObjectId(leadIdParam);

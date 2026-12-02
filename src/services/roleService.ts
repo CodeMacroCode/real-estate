@@ -3,6 +3,46 @@ import { Role, IRoleDocument } from "../models/Role";
 import { recordAuditEvent } from "./auditService";
 import { IRole, PermissionAction } from "../types";
 import { hasPermission } from "../policies/permissionPolicy";
+import { BASELINE_ROLES } from "../policies/baselineRoles";
+
+let subAdminEnsured = false;
+
+async function ensureSubAdminRoleExists(): Promise<void> {
+  if (subAdminEnsured) return;
+  const subAdminBaseline = BASELINE_ROLES.find((r) => r.slug === "sub_admin");
+  if (!subAdminBaseline) {
+    subAdminEnsured = true;
+    return;
+  }
+  const existing = await Role.findOne({ slug: "sub_admin" })
+    .select("permissions")
+    .lean();
+  if (!existing) {
+    await Role.create({
+      name: subAdminBaseline.name,
+      slug: subAdminBaseline.slug,
+      description: subAdminBaseline.description,
+      isSystem: subAdminBaseline.isSystem,
+      leadVisibilityScope: subAdminBaseline.leadVisibilityScope,
+      permissions: subAdminBaseline.permissions,
+    });
+  } else if (
+    !Array.isArray(existing.permissions) ||
+    existing.permissions.length <= 1
+  ) {
+    await Role.updateOne(
+      { slug: "sub_admin" },
+      {
+        $set: {
+          description: subAdminBaseline.description,
+          leadVisibilityScope: subAdminBaseline.leadVisibilityScope,
+          permissions: subAdminBaseline.permissions,
+        },
+      },
+    );
+  }
+  subAdminEnsured = true;
+}
 
 export interface RoleActor {
   userId?: string;
@@ -15,6 +55,7 @@ export interface RoleActor {
 
 export async function listRoles(): Promise<any[]> {
   await connectToDatabase();
+  await ensureSubAdminRoleExists();
   return Role.find().sort({ isSystem: -1, name: 1 }).lean();
 }
 

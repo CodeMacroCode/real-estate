@@ -6,6 +6,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Owner } from "@/models/Owner";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrOwners } from "@/services/ownerService";
 
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest) {
     const adminFilter = searchParams.get("adminId") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrOwners({
       userId: authContext.user._id,
@@ -37,6 +39,7 @@ export async function GET(req: NextRequest) {
       ownershipType,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.owners, 200, result.pagination);
@@ -118,6 +121,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (existingMobile) {
+      if ((existingMobile as any).isDeleted) {
+        return softDeleteConflictResponse({
+          message: `A deleted owner '${existingMobile.name}' (${mobile.trim()}) already exists. Would you like to restore it?`,
+          deletedRecord: {
+            _id: existingMobile._id.toString(),
+            label: `${existingMobile.name} (${mobile.trim()})`,
+            deletedAt: (existingMobile as any).deletedAt,
+          },
+          restoreEndpoint: `/api/owners/${existingMobile._id.toString()}/restore`,
+        });
+      }
       return errorResponse(
         `An owner with mobile number '${mobile.trim()}' already exists in your organization`,
         409,

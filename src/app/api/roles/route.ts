@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
-import { hasPermission } from "@/policies/permissionPolicy";
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
 import { listRoles } from "@/services/roleService";
+import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 
 export const dynamic = "force-dynamic";
@@ -26,16 +27,30 @@ export async function GET(req: NextRequest) {
 
     const roles = await listRoles();
     const isSuperAdmin = authContext.role.slug === "super_admin";
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
 
-    // If Admin, only show their allowedSubRoles in role lists
+    // If Admin/Sub Admin, only show their allowedSubRoles in role lists
     let filteredRoles = roles;
     if (!isSuperAdmin) {
       // Exclude super_admin
       filteredRoles = filteredRoles.filter((r) => r.slug !== "super_admin");
     }
     if (isAdmin) {
-      const allowed = authContext.user.allowedSubRoles || [];
+      let allowed: string[] = authContext.user.allowedSubRoles || [];
+      if (
+        authContext.role.slug === "sub_admin" &&
+        authContext.user.parentAdminId &&
+        allowed.length === 0
+      ) {
+        const parentAdmin = await User.findById(
+          getAgencyAdminId(authContext.user, authContext.role.slug),
+        )
+          .select("allowedSubRoles")
+          .lean();
+        allowed = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+          (s: string) => s !== "sub_admin",
+        );
+      }
       filteredRoles = filteredRoles.filter(
         (r) => allowed.includes(r.slug) || r.slug === "admin",
       );

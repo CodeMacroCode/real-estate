@@ -30,7 +30,9 @@ import {
   ChevronLeft,
   Loader2,
   FileText,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrProjectItem } from "@/services/projectService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
@@ -60,6 +62,8 @@ import {
 } from "@/lib/export/realEstateModuleExports";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface ProjectsClientProps {
   initialProjects: SsrProjectItem[];
@@ -87,8 +91,25 @@ export function ProjectsClient({
   const { role } = useAuth();
   const canCreateProject = hasPermission(role, "projects", "create");
   const canEditProject = hasPermission(role, "projects", "edit");
+  const canDeleteProject = hasPermission(role, "projects", "delete");
   const canExportProject = hasPermission(role, "projects", "export");
   const canPublishProject = hasPermission(role, "projects", "publish");
+  const showTrash = searchParams.get("deleted") === "true";
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    toast.success("Project restored successfully");
+    startTransition(() => {
+      router.refresh();
+    });
+  });
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [projectTypeFilter, setProjectTypeFilter] = useState(searchParams.get("projectType") || "ALL");
@@ -314,7 +335,8 @@ export function ProjectsClient({
     newType?: string,
     newStatus?: string,
     startDate?: string | null,
-    endDate?: string | null
+    endDate?: string | null,
+    newDeleted?: boolean
   ) => {
     const s = newSearch !== undefined ? newSearch : search;
     const t = newType !== undefined ? newType : projectTypeFilter;
@@ -339,11 +361,35 @@ export function ProjectsClient({
       else params.delete("endDate");
     }
 
+    if (newDeleted !== undefined) {
+      if (newDeleted) params.set("deleted", "true");
+      else params.delete("deleted");
+    }
+
     params.set("page", "1");
 
     startTransition(() => {
       router.push(`/projects?${params.toString()}`);
     });
+  };
+
+  const handleRestoreProject = async (p: SsrProjectItem) => {
+    setRestoringId(p._id);
+    try {
+      const res = await fetch(`/api/projects/${p._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore project");
+      }
+      toast.success("Project restored successfully");
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring project");
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   const handleOpenStructure = async (p: SsrProjectItem) => {
@@ -623,6 +669,9 @@ export function ProjectsClient({
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Failed to create project");
 
       toast.success(`Project ${json.data.projectId} created successfully`);
@@ -770,6 +819,14 @@ export function ProjectsClient({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() =>
+              handleFilterChange(undefined, undefined, undefined, undefined, undefined, !showTrash)
+            }
+            className="h-9 px-3 text-xs"
+          />
+
           {canExportProject && (
             <ExportReportMenu
               onExport={handleExportReport}
@@ -778,7 +835,7 @@ export function ProjectsClient({
             />
           )}
 
-          {canCreateProject && (
+          {canCreateProject && !showTrash && (
             <button
               type="button"
               onClick={() => {
@@ -1059,6 +1116,23 @@ export function ProjectsClient({
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <div className="flex items-center justify-end gap-1.5">
+                      {showTrash ? (
+                        (canCreateProject || canDeleteProject) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreProject(p)}
+                            disabled={restoringId === p._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                            title="Restore deleted project"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span>{restoringId === p._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                      ) : (
+                        <>
                       <Link
                         href={`/projects/${encodeURIComponent(p.slug || p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition cursor-pointer"
@@ -1091,6 +1165,8 @@ export function ProjectsClient({
                         >
                           <Edit className="size-4" />
                         </button>
+                      )}
+                        </>
                       )}
                     </div>
                   </TableCell>
@@ -2576,6 +2652,13 @@ export function ProjectsClient({
           brochureUrl={brochurePreviewModal.url}
         />
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

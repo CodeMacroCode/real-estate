@@ -6,6 +6,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project } from "@/models/Project";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProjects } from "@/services/projectService";
 
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrProjects({
       userId: authContext.user._id,
@@ -45,6 +47,7 @@ export async function GET(req: NextRequest) {
       endDate,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.projects, 200, result.pagination);
@@ -113,6 +116,23 @@ export async function POST(req: NextRequest) {
 
     if (!name?.trim() || !developerName?.trim() || !location?.city?.trim()) {
       return errorResponse("Project name, developer name, and city are mandatory", 400);
+    }
+
+    const deletedProject = await Project.findOne({
+      adminId: targetAdminId,
+      name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+      isDeleted: true,
+    });
+    if (deletedProject) {
+      return softDeleteConflictResponse({
+        message: `A deleted project '${deletedProject.name}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedProject._id.toString(),
+          label: deletedProject.name,
+          deletedAt: (deletedProject as any).deletedAt,
+        },
+        restoreEndpoint: `/api/projects/${deletedProject._id.toString()}/restore`,
+      });
     }
 
     // Auto-generate Project ID

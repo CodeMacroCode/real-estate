@@ -188,8 +188,11 @@ export async function DELETE(
       return errorResponse("Owner not found or unauthorized", 404);
     }
 
-    // Guard: Check if properties exist for this owner
-    const propertyCount = await Property.countDocuments({ ownerId: owner._id });
+    // Guard: Check if active properties exist for this owner
+    const propertyCount = await Property.countDocuments({
+      ownerId: owner._id,
+      isDeleted: { $ne: true },
+    });
     if (propertyCount > 0) {
       return errorResponse(
         `Cannot delete owner: ${propertyCount} properties are currently linked to this owner. Reassign or archive properties first.`,
@@ -197,7 +200,16 @@ export async function DELETE(
       );
     }
 
-    await Owner.findByIdAndDelete(id);
+    await Owner.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

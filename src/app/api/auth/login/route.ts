@@ -46,8 +46,8 @@ export async function POST(req: NextRequest) {
       return errorResponse("Invalid username or password", 401);
     }
 
-    // Check account status
-    if (user.status !== "active") {
+    // Check account status and soft-delete
+    if (user.status !== "active" || (user as any).isDeleted) {
       return errorResponse(
         "Account is deactivated. Please contact your system administrator.",
         403,

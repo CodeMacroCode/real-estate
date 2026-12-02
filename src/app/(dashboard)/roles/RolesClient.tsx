@@ -29,6 +29,7 @@ import {
   SafeUser,
   IRole,
 } from '@/types';
+import { isAgencyAdminRole } from '@/policies/permissionPolicy';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner, LoadingOverlay } from '@/components/ui/Spinner';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
@@ -155,7 +156,7 @@ export function RolesClient({
 
   // For Admin: When selectedSubRoleCategory changes, load staff in that category
   useEffect(() => {
-    if (currentUserRoleSlug === 'admin' && selectedSubRoleCategory) {
+    if (isAgencyAdminRole(currentUserRoleSlug) && selectedSubRoleCategory) {
       const fetchStaffInCategory = async () => {
         try {
           const res = await fetch(`/api/staff?limit=100`);
@@ -186,7 +187,7 @@ export function RolesClient({
   const activeUserIdToLoad = useMemo(() => {
     if (currentUserRoleSlug === 'super_admin') {
       return selectedAdminId;
-    } else if (currentUserRoleSlug === 'admin') {
+    } else if (isAgencyAdminRole(currentUserRoleSlug)) {
       return selectedStaffUserId;
     }
     return '';

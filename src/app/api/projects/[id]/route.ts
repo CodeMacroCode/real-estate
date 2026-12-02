@@ -221,9 +221,18 @@ export async function DELETE(
       );
     }
 
-    // Clean up units
-    await ProjectUnit.deleteMany({ projectId: project._id });
-    await Project.findByIdAndDelete(id);
+    // Soft delete project (keep units intact for restore)
+    await Project.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+          isPublishedOnWebsite: false,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

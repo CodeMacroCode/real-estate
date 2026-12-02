@@ -134,6 +134,8 @@ export function Header({ user }: HeaderProps) {
       const res = await fetch('/api/auth/impersonate/exit', { method: 'POST' });
       if (res.ok) {
         window.location.href = '/users';
+      } else if (res.status === 401) {
+        window.location.href = '/login';
       }
     } catch (err) {
       console.error('Failed to exit impersonation', err);

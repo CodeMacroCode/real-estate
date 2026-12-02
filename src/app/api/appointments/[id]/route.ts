@@ -173,10 +173,22 @@ export async function DELETE(
 
     const leadId = appointment.leadId;
 
-    await Appointment.findByIdAndDelete(id);
+    await Appointment.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
-    // If lead has no remaining appointments, revert appointmentScheduled flag
-    const remainingCount = await Appointment.countDocuments({ leadId });
+    // If lead has no remaining active appointments, revert appointmentScheduled flag
+    const remainingCount = await Appointment.countDocuments({
+      leadId,
+      isDeleted: { $ne: true },
+    });
     if (remainingCount === 0) {
       await Lead.findByIdAndUpdate(leadId, {
         appointmentScheduled: false,

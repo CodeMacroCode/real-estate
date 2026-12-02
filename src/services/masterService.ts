@@ -39,6 +39,7 @@ export interface GetSsrMastersParams {
   search?: string;
   page?: number;
   limit?: number;
+  deleted?: boolean;
 }
 
 export interface SsrMastersResult {
@@ -60,6 +61,7 @@ export async function getSsrMasterOptionsPaginated({
   search,
   page = 1,
   limit = 10,
+  deleted = false,
 }: GetSsrMastersParams): Promise<SsrMastersResult> {
   await connectToDatabase();
 
@@ -82,6 +84,7 @@ export async function getSsrMasterOptionsPaginated({
   }
 
   const filter: any = {
+    isDeleted: deleted ? true : { $ne: true },
     $or: [{ adminId: null }],
   };
 

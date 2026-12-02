@@ -6,6 +6,7 @@ import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
 import { Client } from '@/models/Client';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
+import { softDeleteConflictResponse } from '@/lib/softDelete';
 import { recordAuditEvent } from '@/services/auditService';
 import mongoose from 'mongoose';
 
@@ -40,7 +41,8 @@ export async function GET(req: NextRequest) {
     const isAdmin = roleSlug === 'admin';
 
     // 3-Tier Multi-Tenant Scoping Rule
-    const query: any = {};
+    const deletedOnly = searchParams.get('deleted') === 'true';
+    const query: any = { isDeleted: deletedOnly ? true : { $ne: true } };
 
     if (isSuperAdmin) {
       if (adminFilter) {
@@ -216,6 +218,23 @@ export async function POST(req: NextRequest) {
 
     if (!leadTitle || !clientName || !clientPhone) {
       return errorResponse('Lead Title, Client Name, and Client Phone are required', 400);
+    }
+
+    const deletedLead = await Lead.findOne({
+      adminId: resolvedAdminId,
+      clientPhone: clientPhone.trim(),
+      isDeleted: true,
+    });
+    if (deletedLead) {
+      return softDeleteConflictResponse({
+        message: `A deleted lead for '${deletedLead.clientName}' (${clientPhone.trim()}) already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedLead._id.toString(),
+          label: `${deletedLead.leadTitle} — ${deletedLead.clientName} (${clientPhone.trim()})`,
+          deletedAt: (deletedLead as any).deletedAt,
+        },
+        restoreEndpoint: `/api/leads/${deletedLead._id.toString()}/restore`,
+      });
     }
 
     let assignedSubRoleName = '';

@@ -173,7 +173,17 @@ export async function DELETE(
       );
     }
 
-    await MasterOption.findByIdAndDelete(id);
+    await MasterOption.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          isActive: false,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     // Audit Logging
     await recordAuditEvent({

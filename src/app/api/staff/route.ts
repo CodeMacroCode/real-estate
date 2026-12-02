@@ -1,9 +1,18 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
-import { getAgencyAdminId, hasPermission, isAgencyAdminRole } from "@/policies/permissionPolicy";
+import {
+  clampPermissionsToCeiling,
+  getAgencyAdminId,
+  hasPermission,
+  isAgencyAdminRole,
+} from "@/policies/permissionPolicy";
 import { listUsers, createUser } from "@/services/userService";
 import { createStaffSchema, formatZodError } from "@/lib/validation/schemas";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import {
+  SoftDeletedDuplicateError,
+  softDeleteConflictResponse,
+} from "@/lib/softDelete";
 import { Role } from "@/models/Role";
 import { User } from "@/models/User";
 
@@ -31,6 +40,7 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get("status") || "";
     const roleId = searchParams.get("roleId") || "";
     const parentAdminIdParam = searchParams.get("parentAdminId") || "";
+    const deleted = searchParams.get("deleted") === "true";
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
     const isAdmin = isAgencyAdminRole(authContext.role.slug);
@@ -49,6 +59,11 @@ export async function GET(req: NextRequest) {
       parentAdminId: isAdmin
         ? getAgencyAdminId(authContext.user, authContext.role.slug)
         : parentAdminIdParam || undefined,
+      createdBy:
+        authContext.role.slug === "sub_admin"
+          ? authContext.user._id
+          : undefined,
+      deleted,
       includePlainPassword: true,
     });
 
@@ -85,7 +100,7 @@ export async function POST(req: NextRequest) {
     }
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
-    const isAdmin = authContext.role.slug === "admin";
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
 
     const targetRole = await Role.findById(parseResult.data.roleId);
     if (!targetRole) {
@@ -130,11 +145,27 @@ export async function POST(req: NextRequest) {
       }
       parentAdminIdToAssign = parentAdmin._id;
     } else if (isAdmin) {
-      // Admin automatically assigns themselves as parentAdminId
-      parentAdminIdToAssign = authContext.user._id;
+      // Admin / Sub Admin assigns their owning agency admin as parentAdminId
+      const agencyAdminId = getAgencyAdminId(
+        authContext.user,
+        authContext.role.slug,
+      );
+      parentAdminIdToAssign = agencyAdminId;
 
-      // Admin can ONLY assign roles from their allowedSubRoles
-      const allowedRoles = authContext.user.allowedSubRoles || [];
+      // Admin / Sub Admin can ONLY assign roles from their allowedSubRoles (or parent Admin's for sub_admin)
+      let allowedRoles: string[] = authContext.user.allowedSubRoles || [];
+      if (
+        authContext.role.slug === "sub_admin" &&
+        agencyAdminId &&
+        allowedRoles.length === 0
+      ) {
+        const parentAdmin = await User.findById(agencyAdminId)
+          .select("allowedSubRoles")
+          .lean();
+        allowedRoles = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+          (s: string) => s !== "sub_admin",
+        );
+      }
       if (!allowedRoles.includes(targetRole.slug)) {
         return errorResponse(
           `Forbidden: You are not authorized to create staff with sub-role '${targetRole.name}'`,
@@ -148,18 +179,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Role privilege ceiling verification
+    // Clamp initial permissions to the actor's own authority ceiling
+    let clampedSubRolePermissions: any[] | undefined = undefined;
     if (!isSuperAdmin) {
-      for (const p of targetRole.permissions || []) {
-        for (const action of p.actions || []) {
-          if (!hasPermission(authContext.role, p.module, action)) {
-            return errorResponse(
-              "Forbidden: You cannot assign a role with privileges exceeding your own authority",
-              403,
-            );
-          }
-        }
-      }
+      clampedSubRolePermissions = clampPermissionsToCeiling(
+        targetRole.permissions as any,
+        authContext.role.permissions as any,
+      );
     }
 
     // Map default metadata from sub-role
@@ -194,6 +220,9 @@ export async function POST(req: NextRequest) {
         department: parseResult.data.department || meta.department,
         designation: parseResult.data.designation || meta.designation,
         branch: parseResult.data.branch || "Main Branch",
+        ...(clampedSubRolePermissions
+          ? { customPermissions: clampedSubRolePermissions, hasCustomPermissions: true }
+          : {}),
       },
       {
         userId: authContext.user._id,
@@ -206,6 +235,13 @@ export async function POST(req: NextRequest) {
 
     return jsonResponse(newStaff, 201);
   } catch (error: any) {
+    if (error instanceof SoftDeletedDuplicateError) {
+      return softDeleteConflictResponse({
+        message: error.message,
+        deletedRecord: error.deletedRecord,
+        restoreEndpoint: `/api/staff/${error.deletedRecord._id}/restore`,
+      });
+    }
     console.error("POST /api/staff error:", error);
     const msg = error.message || "Failed to create staff member";
     if (msg.includes("Forbidden") || msg.includes("forbidden")) {

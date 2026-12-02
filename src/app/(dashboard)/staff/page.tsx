@@ -4,6 +4,7 @@ import { getServerAuthContext } from '@/lib/auth/session';
 import { hasPermission, isAgencyAdminRole, getAgencyAdminId } from '@/policies/permissionPolicy';
 import { listUsers } from '@/services/userService';
 import { listRoles } from '@/services/roleService';
+import { User } from '@/models/User';
 import { logSsrData } from '@/lib/ssrLogger';
 import { StaffClient } from './StaffClient';
 
@@ -34,6 +35,7 @@ export default async function StaffPage() {
       limit: 10,
       userType: 'staff',
       parentAdminId: isAdmin ? getAgencyAdminId(authContext.user, roleSlug) : undefined,
+      createdBy: roleSlug === 'sub_admin' ? authContext.user._id : undefined,
       includePlainPassword: true,
     }),
     listRoles(),
@@ -50,6 +52,20 @@ export default async function StaffPage() {
     pagination: staffResult.pagination,
   });
 
+  let allowedSubRoles: string[] = authContext.user.allowedSubRoles || [];
+  if (
+    roleSlug === 'sub_admin' &&
+    authContext.user.parentAdminId &&
+    allowedSubRoles.length === 0
+  ) {
+    const parentAdmin = await User.findById(authContext.user.parentAdminId)
+      .select('allowedSubRoles')
+      .lean();
+    allowedSubRoles = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+      (s: string) => s !== 'sub_admin',
+    );
+  }
+
   return (
     <StaffClient
       initialStaff={initialStaff}
@@ -58,7 +74,7 @@ export default async function StaffPage() {
       initialTotalPages={staffResult.pagination.totalPages}
       initialTotalCount={staffResult.pagination.total}
       currentUserRoleSlug={roleSlug}
-      currentUserAllowedSubRoles={authContext.user.allowedSubRoles || []}
+      currentUserAllowedSubRoles={allowedSubRoles}
     />
   );
 }

@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { IUser, SafeUser } from '../types';
+import { SOFT_DELETE_SCHEMA_FIELDS } from '../lib/softDelete';
 import './Role';
 
 export interface IUserDocument extends Omit<IUser, '_id'>, Document {
@@ -174,6 +175,7 @@ const UserSchema = new Schema<IUserDocument>(
       type: Date,
       default: null,
     },
+    ...SOFT_DELETE_SCHEMA_FIELDS,
   },
   {
     timestamps: true,

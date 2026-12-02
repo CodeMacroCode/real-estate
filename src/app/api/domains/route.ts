@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
 import { hasPermission } from "@/policies/permissionPolicy";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { SoftDeletedDuplicateError, softDeleteConflictResponse } from "@/lib/softDelete";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { User } from "@/models/User";
 import { Role } from "@/models/Role";
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
       Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20),
     );
     const includeAgencies = searchParams.get("includeAgencies") === "true";
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await listDomains({
       agencyId,
@@ -70,6 +72,7 @@ export async function GET(req: NextRequest) {
       isActive,
       page,
       limit,
+      deleted,
     });
 
     let agencies:
@@ -124,6 +127,13 @@ export async function GET(req: NextRequest) {
       },
     );
   } catch (error: unknown) {
+    if (error instanceof SoftDeletedDuplicateError) {
+      return softDeleteConflictResponse({
+        message: error.message,
+        deletedRecord: error.deletedRecord,
+        restoreEndpoint: `/api/domains/${error.deletedRecord._id}/restore`,
+      });
+    }
     if (error instanceof DomainServiceError) {
       return errorResponse(error.message, error.statusCode);
     }
@@ -188,6 +198,13 @@ export async function POST(req: NextRequest) {
 
     return jsonResponse(created, 201);
   } catch (error: unknown) {
+    if (error instanceof SoftDeletedDuplicateError) {
+      return softDeleteConflictResponse({
+        message: error.message,
+        deletedRecord: error.deletedRecord,
+        restoreEndpoint: `/api/domains/${error.deletedRecord._id}/restore`,
+      });
+    }
     if (error instanceof DomainServiceError) {
       return errorResponse(error.message, error.statusCode);
     }

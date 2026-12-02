@@ -4,6 +4,7 @@ import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { CustomForm, FormAdminAssignment, FormField } from '@/models/CustomForm';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
+import { softDeleteConflictResponse } from '@/lib/softDelete';
 import { recordAuditEvent } from '@/services/auditService';
 import mongoose from 'mongoose';
 
@@ -26,8 +27,11 @@ export async function GET(req: NextRequest) {
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
+    const { searchParams } = new URL(req.url);
+    const deletedOnly = searchParams.get('deleted') === 'true';
+
     if (isSuperAdmin) {
-      const forms = await CustomForm.find().sort({ createdAt: -1 }).lean();
+      const forms = await CustomForm.find({ isDeleted: deletedOnly ? true : { $ne: true } }).sort({ createdAt: -1 }).lean();
       const assignments = await FormAdminAssignment.find()
         .populate('adminId', 'name email designation branch')
         .populate('formId', 'name version fields')
@@ -76,6 +80,22 @@ export async function POST(req: NextRequest) {
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return errorResponse('Form Name is required', 400);
+    }
+
+    const deletedForm = await CustomForm.findOne({
+      name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      isDeleted: true,
+    });
+    if (deletedForm) {
+      return softDeleteConflictResponse({
+        message: `A deleted form '${deletedForm.name}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedForm._id.toString(),
+          label: deletedForm.name,
+          deletedAt: (deletedForm as any).deletedAt,
+        },
+        restoreEndpoint: `/api/custom-forms/${deletedForm._id.toString()}/restore`,
+      });
     }
 
     if (!fields || !Array.isArray(fields) || fields.length === 0) {

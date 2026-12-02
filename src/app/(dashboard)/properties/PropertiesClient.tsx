@@ -28,7 +28,9 @@ import {
   CheckCircle2,
   Loader2,
   FileText,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrPropertyItem } from "@/services/propertyService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
@@ -73,6 +75,8 @@ import {
 } from "@/lib/propertyFormHelpers";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface PropertiesClientProps {
   initialProperties: SsrPropertyItem[];
@@ -103,6 +107,22 @@ export function PropertiesClient({
   const canDeleteProperty = hasPermission(role, "properties", "delete");
   const canExportProperty = hasPermission(role, "properties", "export");
   const canPublishProperty = hasPermission(role, "properties", "publish");
+  const showTrash = searchParams.get("deleted") === "true";
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    toast.success("Property restored successfully");
+    startTransition(() => {
+      router.refresh();
+    });
+  });
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [categoryFilter, setCategoryFilter] = useState(
@@ -684,7 +704,8 @@ export function PropertiesClient({
     newTrans?: string,
     newStatus?: string,
     startDate?: string | null,
-    endDate?: string | null
+    endDate?: string | null,
+    newDeleted?: boolean
   ) => {
     const s = newSearch !== undefined ? newSearch : search;
     const c = newCat !== undefined ? newCat : categoryFilter;
@@ -713,11 +734,35 @@ export function PropertiesClient({
       else params.delete("endDate");
     }
 
+    if (newDeleted !== undefined) {
+      if (newDeleted) params.set("deleted", "true");
+      else params.delete("deleted");
+    }
+
     params.set("page", "1");
 
     startTransition(() => {
       router.push(`/properties?${params.toString()}`);
     });
+  };
+
+  const handleRestoreProperty = async (p: SsrPropertyItem) => {
+    setRestoringId(p._id);
+    try {
+      const res = await fetch(`/api/properties/${p._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore property");
+      }
+      toast.success("Property restored successfully");
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring property");
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   const handleOpenDetail = async (p: SsrPropertyItem) => {
@@ -811,6 +856,9 @@ export function PropertiesClient({
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Failed to create property");
 
       toast.success(`Property ${json.data.propertyId} listed successfully`);
@@ -1122,6 +1170,22 @@ export function PropertiesClient({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() =>
+              handleFilterChange(
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                !showTrash
+              )
+            }
+            className="h-9 px-3 text-xs"
+          />
+
           {canExportProperty && (
             <ExportReportMenu
               onExport={handleExportReport}
@@ -1130,7 +1194,7 @@ export function PropertiesClient({
             />
           )}
 
-          {canCreateProperty && (
+          {canCreateProperty && !showTrash && (
             <button
               type="button"
               onClick={() => {
@@ -1503,6 +1567,23 @@ export function PropertiesClient({
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
+                        {showTrash ? (
+                          (canCreateProperty || canDeleteProperty) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreProperty(p)}
+                              disabled={restoringId === p._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                              title="Restore deleted property"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>{restoringId === p._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : (
+                        <>
                         {canEditProperty && (
                           <button
                             type="button"
@@ -1557,6 +1638,8 @@ export function PropertiesClient({
                           >
                             <Trash2 className="size-4" />
                           </button>
+                        )}
+                        </>
                         )}
                       </div>
                     </TableCell>
@@ -3730,6 +3813,13 @@ export function PropertiesClient({
           mimeType={brochurePreviewModal.mimeType}
         />
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

@@ -326,11 +326,24 @@ export async function DELETE(
       return errorResponse("Property not found or unauthorized", 404);
     }
 
-    await Property.findByIdAndDelete(id);
+    await Property.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+          "publishing.publishOnWebsite": false,
+        },
+      },
+    );
 
     // Update Owner property count
     if (property.ownerId) {
-      const count = await Property.countDocuments({ ownerId: property.ownerId });
+      const count = await Property.countDocuments({
+        ownerId: property.ownerId,
+        isDeleted: { $ne: true },
+      });
       await Owner.findByIdAndUpdate(property.ownerId, { totalPropertiesOwned: count });
     }
 

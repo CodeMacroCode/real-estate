@@ -144,7 +144,16 @@ export async function DELETE(
       return errorResponse("Confirmation not found", 404);
     }
 
-    await ClientConfirmation.findByIdAndDelete(id);
+    await ClientConfirmation.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

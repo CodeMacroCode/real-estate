@@ -1,7 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { getServerAuthContext } from '@/lib/auth/session';
-import { hasPermission, isAgencyAdminRole, resolveEffectivePermissions } from '@/policies/permissionPolicy';
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole, resolveEffectivePermissions } from '@/policies/permissionPolicy';
 import { listUsers } from '@/services/userService';
 import { User } from '@/models/User';
 import { logSsrData } from '@/lib/ssrLogger';
@@ -66,7 +66,21 @@ export default async function RolesPage() {
         }
       }
     } else if (isAdmin) {
-      const allowedSlugs: string[] = authContext.user.allowedSubRoles || [];
+      let allowedSlugs: string[] = authContext.user.allowedSubRoles || [];
+      if (
+        roleSlug === 'sub_admin' &&
+        authContext.user.parentAdminId &&
+        allowedSlugs.length === 0
+      ) {
+        const parentAdmin = await User.findById(
+          getAgencyAdminId(authContext.user, roleSlug),
+        )
+          .select('allowedSubRoles')
+          .lean();
+        allowedSlugs = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+          (s: string) => s !== 'sub_admin',
+        );
+      }
       const categoryLabels: Record<string, string> = {
         sub_admin: 'Sub Admin',
         property_manager: 'Property Manager',

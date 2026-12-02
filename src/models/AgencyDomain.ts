@@ -2,6 +2,9 @@ import mongoose, { Document, Model, Schema, Types } from "mongoose";
 import "./User";
 
 export interface IAgencyDomainDocument extends Document {
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   _id: Types.ObjectId;
   agencyId: Types.ObjectId;
   hostname: string;
@@ -33,6 +36,9 @@ const AgencyDomainSchema = new Schema<IAgencyDomainDocument>(
       type: Boolean,
       default: true,
     },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   {
     timestamps: true,

@@ -69,8 +69,8 @@ export async function verifySessionToken(
     return null;
   }
 
-  // CRITICAL SECURITY RULE: Deactivated users must not retain authenticated access
-  if (user.status !== 'active') {
+  // CRITICAL SECURITY RULE: Deactivated or soft-deleted users must not retain authenticated access
+  if (user.status !== 'active' || (user as any).isDeleted) {
     console.warn(`[auth] Session verification failed: User ${user.email} account is not active.`);
     return null;
   }

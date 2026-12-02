@@ -153,7 +153,12 @@ export default async function DashboardPage() {
     } else if (isAdmin) {
       const [staffData, auditData] = await Promise.all([
         canViewStaffUsers
-          ? listUsers({ userType: 'staff', limit: 1, parentAdminId: agencyAdminId })
+          ? listUsers({
+              userType: 'staff',
+              limit: 1,
+              parentAdminId: agencyAdminId,
+              createdBy: roleSlug === 'sub_admin' ? currentUser._id : undefined,
+            })
           : Promise.resolve(null),
         canViewAuditLogs
           ? getAuditLogs({

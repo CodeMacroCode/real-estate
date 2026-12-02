@@ -54,6 +54,7 @@ export interface GetSsrProjectsParams {
   endDate?: string;
   page?: number;
   limit?: number;
+  deleted?: boolean;
 }
 
 /**
@@ -98,13 +99,14 @@ export async function getSsrProjects({
   endDate,
   page = 1,
   limit = 20,
+  deleted = false,
 }: GetSsrProjectsParams) {
   await connectToDatabase();
 
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
 
-  const query: any = {};
+  const query: any = { isDeleted: deleted ? true : { $ne: true } };
 
   if (isSuperAdmin) {
     if (adminFilter) {

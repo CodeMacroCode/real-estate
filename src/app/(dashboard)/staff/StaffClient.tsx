@@ -29,7 +29,9 @@ import {
   Check,
   Lock,
   ChevronDown,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
 import {
   StatusBadge,
@@ -46,6 +48,8 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -95,6 +99,8 @@ export function StaffClient({
   const [totalCount, setTotalCount] = useState(initialTotalCount);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -114,6 +120,17 @@ export function StaffClient({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusPassword, setStatusPassword] = useState("");
   const [showStatusPassword, setShowStatusPassword] = useState(false);
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsAddModalOpen(false);
+    setSuccessMsg("Staff member restored successfully!");
+    await fetchStaffList();
+  });
 
   const togglePasswordVisibility = (userId: string) => {
     setVisiblePasswords((prev) => ({
@@ -177,6 +194,7 @@ export function StaffClient({
       if (searchTerm) params.append("search", searchTerm);
       if (statusFilter) params.append("status", statusFilter);
       if (selectedAdminId) params.append("parentAdminId", selectedAdminId);
+      if (showTrash) params.append("deleted", "true");
 
       const res = await fetch(`/api/staff?${params.toString()}`);
       const data = await res.json();
@@ -193,7 +211,24 @@ export function StaffClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, searchTerm, statusFilter, selectedAdminId]);
+  }, [page, limit, searchTerm, statusFilter, selectedAdminId, showTrash]);
+
+  const handleRestoreStaff = async (userId: string) => {
+    setRestoringId(userId);
+    try {
+      const res = await fetch(`/api/staff/${userId}/restore`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to restore staff member");
+      }
+      setSuccessMsg("Staff member restored successfully");
+      await fetchStaffList();
+    } catch (err: any) {
+      setError(err.message || "Error restoring staff member");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const fetchRoles = useCallback(async () => {
     try {
@@ -216,6 +251,7 @@ export function StaffClient({
     searchTerm: "",
     statusFilter: "",
     selectedAdminId: "",
+    showTrash: false,
   });
 
   useEffect(() => {
@@ -224,13 +260,14 @@ export function StaffClient({
       prev.page === page &&
       prev.searchTerm === searchTerm &&
       prev.statusFilter === statusFilter &&
-      prev.selectedAdminId === selectedAdminId
+      prev.selectedAdminId === selectedAdminId &&
+      prev.showTrash === showTrash
     ) {
       return;
     }
-    prevFilterRef.current = { page, searchTerm, statusFilter, selectedAdminId };
+    prevFilterRef.current = { page, searchTerm, statusFilter, selectedAdminId, showTrash };
     fetchStaffList();
-  }, [page, searchTerm, statusFilter, selectedAdminId, fetchStaffList]);
+  }, [page, searchTerm, statusFilter, selectedAdminId, showTrash, fetchStaffList]);
 
   // Compute available subroles dynamically based on selected admin (for SuperAdmin) or current admin (for Admin)
   const availableSubRoles = useMemo(() => {
@@ -356,6 +393,11 @@ export function StaffClient({
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+
+      if (checkSoftDeletedConflict(res.status, data)) {
+        setFormSubmitting(false);
+        return;
+      }
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to create staff member");
@@ -540,20 +582,29 @@ export function StaffClient({
           </div>
         </div>
 
-        {canCreate && (
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Add New Staff</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+          />
+          {canCreate && !showTrash && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add New Staff</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Staff Table */}
-      <div className="relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
+      <div className={`relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden ${loading ? "min-h-[260px]" : ""}`}>
         {loading && (
           <LinearProgress className="absolute top-0 left-0 right-0 z-30" />
         )}
@@ -566,10 +617,14 @@ export function StaffClient({
         {users.length === 0 && !loading ? (
           <div className="p-12 min-h-[300px] flex items-center justify-center">
             <EmptyState
-              title="No Staff Members Found"
-              description="No sub-role staff records match your criteria."
-              actionLabel={canCreate ? "Add New Staff Member" : undefined}
-              onAction={canCreate ? handleOpenAddModal : undefined}
+              title={showTrash ? "Trash is Empty" : "No Staff Members Found"}
+              description={
+                showTrash
+                  ? "No deleted staff members found."
+                  : "No sub-role staff records match your criteria."
+              }
+              actionLabel={canCreate && !showTrash ? "Add New Staff Member" : undefined}
+              onAction={canCreate && !showTrash ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -737,7 +792,22 @@ export function StaffClient({
                       <LoginStatusBadge status={user.loginStatus} />
                     </TableCell>
                     <TableCell className="px-6 py-4 text-right">
-                      {canEdit || canDelete ? (
+                      {showTrash ? (
+                        (canCreate || canDelete) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreStaff(user._id)}
+                            disabled={restoringId === user._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                            title="Restore deleted staff member"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{restoringId === user._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                      ) : canEdit || canDelete ? (
                         <div className="flex items-center justify-end gap-2">
                           {canEdit && (
                             <button
@@ -1366,6 +1436,13 @@ export function StaffClient({
           </div>
         </div>
       </Modal>
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }
