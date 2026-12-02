@@ -26,6 +26,7 @@ import {
   Check,
   Lock,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
@@ -446,6 +447,30 @@ export function UsersClient({
     }
   };
 
+  const handleDeleteUser = async (user: SafeUser) => {
+    if (
+      !confirm(
+        `Move admin "${user.name}" to Trash? You can restore them later from Trash.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/users/${user._id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete admin");
+      }
+      toast.success(`Admin "${user.name}" moved to Trash`);
+      await fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Error deleting admin");
+    }
+  };
+
   const handleToggleStatus = async () => {
     if (!selectedUser?._id) return;
     const nextStatus = selectedUser.status === "active" ? "inactive" : "active";
@@ -669,7 +694,7 @@ export function UsersClient({
                 <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Joined
                 </TableHead>
-                <TableHead className="sticky right-0 z-20 w-[170px] min-w-[170px] bg-slate-900 text-white px-4 py-3 text-right font-semibold text-xs border border-slate-700 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)] whitespace-nowrap">
+                <TableHead className="sticky right-0 z-20 w-[205px] min-w-[205px] bg-slate-900 text-white px-4 py-3 text-right font-semibold text-xs border border-slate-700 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)] whitespace-nowrap">
                   Actions
                 </TableHead>
               </TableRow>
@@ -835,7 +860,7 @@ export function UsersClient({
                   >
                     {formatDate(user.joiningDate)}
                   </TableCell>
-                  <TableCell className="sticky right-0 z-10 w-[170px] min-w-[170px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
+                  <TableCell className="sticky right-0 z-10 w-[205px] min-w-[205px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
                     {showTrash ? (
                       (canCreate || canDelete) ? (
                         <button
@@ -899,21 +924,31 @@ export function UsersClient({
                           </button>
                         )}
                         {canDelete && (
-                          <button
-                            onClick={() => handleOpenStatusModal(user)}
-                            className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                              user.status === "active"
-                                ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                                : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                            }`}
-                            title={
-                              user.status === "active"
-                                ? "Account is Active — Click to deactivate"
-                                : "Account is Inactive — Click to activate"
-                            }
-                          >
-                            <Power className="w-4 h-4" />
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleOpenStatusModal(user)}
+                              className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                                user.status === "active"
+                                  ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                  : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                              }`}
+                              title={
+                                user.status === "active"
+                                  ? "Account is Active — Click to deactivate"
+                                  : "Account is Inactive — Click to activate"
+                              }
+                            >
+                              <Power className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(user)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              title="Delete admin"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
                         )}
                       </div>
                     ) : (

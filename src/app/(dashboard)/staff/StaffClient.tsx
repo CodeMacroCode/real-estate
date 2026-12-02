@@ -30,6 +30,7 @@ import {
   Lock,
   ChevronDown,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
@@ -456,6 +457,30 @@ export function StaffClient({
     }
   };
 
+  const handleDeleteStaff = async (user: SafeUser) => {
+    if (
+      !confirm(
+        `Move staff member "${user.name}" to Trash? You can restore them later from Trash.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/staff/${user._id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete staff member");
+      }
+      setSuccessMsg(`Staff member "${user.name}" moved to Trash`);
+      await fetchStaffList();
+    } catch (err: any) {
+      setError(err.message || "Error deleting staff member");
+    }
+  };
+
   const handleToggleStatus = async () => {
     if (!selectedUser?._id) return;
     const nextStatus = selectedUser.status === "active" ? "inactive" : "active";
@@ -819,21 +844,31 @@ export function StaffClient({
                             </button>
                           )}
                           {canDelete && (
-                            <button
-                              onClick={() => handleOpenStatusModal(user)}
-                              className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                                user.status === "active"
-                                  ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                                  : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                              }`}
-                              title={
-                                user.status === "active"
-                                  ? "Account is Active — Click to deactivate"
-                                  : "Account is Inactive — Click to activate"
-                              }
-                            >
-                              <Power className="w-4 h-4" />
-                            </button>
+                            <>
+                              <button
+                                onClick={() => handleOpenStatusModal(user)}
+                                className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                                  user.status === "active"
+                                    ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                    : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                                }`}
+                                title={
+                                  user.status === "active"
+                                    ? "Account is Active — Click to deactivate"
+                                    : "Account is Inactive — Click to activate"
+                                }
+                              >
+                                <Power className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteStaff(user)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                title="Delete staff member"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       ) : (
