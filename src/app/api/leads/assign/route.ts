@@ -1,11 +1,11 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
-import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
 import { recordAuditEvent } from '@/services/auditService';
+import { canUserAssignLead } from '@/lib/leadScoping';
 import mongoose from 'mongoose';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +17,9 @@ export async function POST(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
-    if (!hasPermission(authContext.role, 'leads', 'assign')) {
-      return errorResponse('Forbidden: You lack permission to assign leads', 403);
+    const roleSlug = authContext.role?.slug || '';
+    if (!canUserAssignLead(roleSlug)) {
+      return errorResponse('Forbidden: Only SuperAdmin, Admin, or SubAdmin can assign leads', 403);
     }
 
     await connectToDatabase();
@@ -30,26 +31,20 @@ export async function POST(req: NextRequest) {
       return errorResponse('leadId and assignedSubRoleId are required', 400);
     }
 
-    const roleSlug = authContext.role?.slug || '';
-    const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
-    const isSalesManager = roleSlug === 'sales_manager';
-
-    if (!isSuperAdmin && !isAdmin && !isSalesManager) {
-      return errorResponse('Only SuperAdmin, Admin, or Sales Manager can assign leads', 403);
-    }
+    const isSubAdmin = roleSlug === 'sub_admin';
 
     const lead = await Lead.findById(leadId);
     if (!lead) {
       return errorResponse('Lead not found', 404);
     }
 
-    // Tenant check: Admin/SalesManager can only assign within their own org
+    // Tenant check: Admin/SubAdmin can only assign within their own org
     if (isAdmin && lead.adminId.toString() !== authContext.user._id.toString()) {
       return errorResponse('You can only assign leads belonging to your organization', 403);
     }
 
-    if (isSalesManager) {
+    if (isSubAdmin) {
       const currentUser = await User.findById(authContext.user._id).lean();
       if (!currentUser?.parentAdminId || lead.adminId.toString() !== currentUser.parentAdminId.toString()) {
         return errorResponse('You can only assign leads belonging to your organization', 403);

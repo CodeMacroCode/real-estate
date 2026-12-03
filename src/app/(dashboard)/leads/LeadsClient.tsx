@@ -153,6 +153,10 @@ export function LeadsClient({
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   const [selectedAdminId, setSelectedAdminId] = useState("");
+  const [staffFilter, setStaffFilter] = useState("");
+  const [filterStaffOptions, setFilterStaffOptions] = useState<
+    SearchableSelectOption[]
+  >([]);
   const [dateRange, setDateRange] = useState<{
     start: Date | null;
     end: Date | null;
@@ -234,12 +238,14 @@ export function LeadsClient({
   const { role } = useAuth();
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
+  const isSubAdmin = roleSlug === "sub_admin";
+  const isAdminOrSubAdmin = isAdmin || isSubAdmin;
   const canViewLead = hasPermission(role, "leads", "view");
   const canCreateLead = hasPermission(role, "leads", "create");
   const canEditLead = hasPermission(role, "leads", "edit");
   const canDeleteLead = hasPermission(role, "leads", "delete");
   const canExportLead = hasPermission(role, "leads", "export");
-  const canAssign = hasPermission(role, "leads", "assign");
+  const canAssignLead = isSuperAdmin || isAdminOrSubAdmin;
   const canScheduleAppointment =
     hasPermission(role, "site_visits", "create") ||
     hasPermission(role, "follow_ups", "create");
@@ -327,7 +333,11 @@ export function LeadsClient({
       try {
         const targetAdmin =
           selectedLeadForAssign?.adminId?._id ||
-          (isAdmin ? currentUser?._id : formAdminId);
+          (isAdmin
+            ? currentUser?._id
+            : isSubAdmin
+              ? currentUser?.parentAdminId
+              : formAdminId);
 
         const params = new URLSearchParams({
           search: query,
@@ -358,11 +368,58 @@ export function LeadsClient({
     [
       selectedLeadForAssign,
       isAdmin,
+      isSubAdmin,
       currentUser?._id,
+      currentUser?.parentAdminId,
       formAdminId,
       selectedSubRoleId,
     ],
   );
+
+  // Load staff options for the Admin/SubAdmin filter toolbar
+  const fetchFilterStaffMembers = useCallback(
+    async (query: string = "") => {
+      if (!isSuperAdmin && !isAdminOrSubAdmin) return;
+      try {
+        const params = new URLSearchParams({
+          search: query,
+          limit: "50",
+        });
+        const orgAdminId = isSuperAdmin
+          ? selectedAdminId
+          : isAdmin
+            ? currentUser?._id
+            : currentUser?.parentAdminId;
+        if (orgAdminId) params.append("parentAdminId", orgAdminId);
+
+        const res = await fetch(`/api/staff?${params.toString()}`);
+        const json = await res.json();
+        if (json.success && json.data) {
+          setFilterStaffOptions(
+            json.data.map((s: any) => ({
+              value: s._id,
+              label: s.name,
+              subLabel: s.role?.name || s.designation || "Staff",
+            })),
+          );
+        }
+      } catch (err) {
+        console.error("Failed to fetch staff filter options", err);
+      }
+    },
+    [
+      isSuperAdmin,
+      isAdminOrSubAdmin,
+      isAdmin,
+      selectedAdminId,
+      currentUser?._id,
+      currentUser?.parentAdminId,
+    ],
+  );
+
+  useEffect(() => {
+    fetchFilterStaffMembers("");
+  }, [fetchFilterStaffMembers]);
 
   useEffect(() => {
     if (isAssignOpen) {
@@ -439,6 +496,8 @@ export function LeadsClient({
       if (statusFilter) params.append("status", statusFilter);
       if (sourceFilter) params.append("source", sourceFilter);
       if (selectedAdminId) params.append("adminId", selectedAdminId);
+      if (staffFilter) params.append("staffId", staffFilter);
+      if (staffFilter) params.append("staffId", staffFilter);
       if (showTrash) params.append("deleted", "true");
       if (dateRange.startStr || (dateRange.start && !isNaN(dateRange.start.getTime()))) {
         params.append(
@@ -468,7 +527,7 @@ export function LeadsClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, dateRange, showTrash]);
+  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, staffFilter, dateRange, showTrash]);
 
   const handleRestoreLead = async (leadId: string) => {
     setRestoringId(leadId);
@@ -513,6 +572,7 @@ export function LeadsClient({
       if (statusFilter) params.append("status", statusFilter);
       if (sourceFilter) params.append("source", sourceFilter);
       if (selectedAdminId) params.append("adminId", selectedAdminId);
+      if (staffFilter) params.append("staffId", staffFilter);
       if (
         dateRange.startStr ||
         (dateRange.start && !isNaN(dateRange.start.getTime()))
@@ -552,7 +612,7 @@ export function LeadsClient({
     }
 
     return allRows;
-  }, [search, statusFilter, sourceFilter, selectedAdminId, dateRange]);
+  }, [search, statusFilter, sourceFilter, selectedAdminId, staffFilter, dateRange]);
 
   const handleExportReport = async (format: ExportReportFormat) => {
     if (exportingFormat) return;
@@ -1043,6 +1103,28 @@ export function LeadsClient({
               />
             </div>
           )}
+
+          {/* Staff Member Filter for Admin / SubAdmin / SuperAdmin */}
+          {(isSuperAdmin || isAdminOrSubAdmin) && (
+            <div>
+              <select
+                value={staffFilter}
+                onChange={(e) => {
+                  setStaffFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
+                <option value="">All Staff / Team Leads</option>
+                <option value="unassigned">Admin Own / Unassigned</option>
+                {filterStaffOptions.map((st) => (
+                  <option key={st.value} value={st.value}>
+                    {st.label} ({st.subLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1272,7 +1354,7 @@ export function LeadsClient({
                           <span className="text-slate-300 text-xs select-none">—</span>
                         )
                       ) : !canScheduleAppointment &&
-                      !canAssign &&
+                      !canAssignLead &&
                       !canEditLead &&
                       !canViewLead &&
                       !canDeleteLead ? (
@@ -1304,8 +1386,8 @@ export function LeadsClient({
                             </button>
                           ))}
 
-                        {/* 2. Assign / Reassign Lead (<UserPlus />) - Hidden for Completed & Rejected */}
-                        {canAssign &&
+                        {/* 2. Assign / Reassign Lead (<UserPlus />) - Only Admin / SubAdmin / SuperAdmin, Hidden for Completed & Rejected */}
+                        {canAssignLead &&
                           lead.status !== "Completed" &&
                           lead.status !== "Rejected" && (
                             <button
@@ -1776,7 +1858,7 @@ export function LeadsClient({
       )}
 
       {/* ASSIGN LEAD MODAL */}
-      {isAssignOpen && selectedLeadForAssign && (
+      {canAssignLead && isAssignOpen && selectedLeadForAssign && (
         <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
           {/* Backdrop */}
           <div
@@ -1892,6 +1974,9 @@ export function LeadsClient({
           setSelectedLeadForAppointment(null);
         }}
         lead={selectedLeadForAppointment}
+        isStaffSelfOnly={!isSuperAdmin && !isAdminOrSubAdmin}
+        currentUserId={currentUser?._id}
+        currentUserName={currentUser?.name}
         onSuccess={() => {
           fetchLeads();
         }}

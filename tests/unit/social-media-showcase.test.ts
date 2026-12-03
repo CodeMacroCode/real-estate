@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   extractYouTubeVideoId,
+  getInstagramEmbedPermalink,
+  getInstagramEmbedUrl,
   getSocialPlatformLabel,
   getYouTubeThumbnailUrl,
   normalizeSocialMediaUrls,
@@ -61,5 +63,28 @@ describe("socialMediaUtils", () => {
         "https://youtu.be/5",
       ]),
     ).toHaveLength(4);
+  });
+
+  it("extracts Instagram embed permalinks for /p/, /reel/, and /tv/ URLs", () => {
+    expect(
+      getInstagramEmbedPermalink("https://www.instagram.com/p/CaUsPbUquKV/"),
+    ).toBe(
+      "https://www.instagram.com/p/CaUsPbUquKV/?utm_source=ig_embed&utm_campaign=loading",
+    );
+    expect(
+      getInstagramEmbedPermalink("https://instagram.com/reel/XYZ987/?igsh=abc"),
+    ).toBe(
+      "https://www.instagram.com/reel/XYZ987/?utm_source=ig_embed&utm_campaign=loading",
+    );
+    expect(
+      getInstagramEmbedPermalink("https://www.youtube.com/watch?v=q3lX2p_Uy9I"),
+    ).toBeNull();
+
+    expect(
+      getInstagramEmbedUrl("https://www.instagram.com/p/CaUsPbUquKV/"),
+    ).toBe("https://www.instagram.com/p/CaUsPbUquKV/embed/");
+    expect(
+      getInstagramEmbedUrl("https://instagram.com/reel/XYZ987/?igsh=abc"),
+    ).toBe("https://www.instagram.com/reel/XYZ987/embed/");
   });
 });

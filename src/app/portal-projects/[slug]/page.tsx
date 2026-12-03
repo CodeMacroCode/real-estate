@@ -18,6 +18,7 @@ import {
 import { ProjectDetailInquiryForm } from "@/components/project/ProjectDetailInquiryForm";
 import { ProjectMasterPlanViewer } from "@/components/project/ProjectMasterPlanViewer";
 import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { GalleryImageSlider } from "@/components/portal/GalleryImageSlider";
 import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
@@ -337,37 +338,13 @@ export default async function PublicProjectDetailPage({
                 </div>
               </div>
 
-              {/* Gallery with main cover image plus thumbnail strip */}
-              {mainCover && (
-                <div className="bg-card-white border border-line p-4 space-y-3">
-                  <div className="aspect-[16/9] w-full bg-paper border border-line overflow-hidden relative">
-                    <img
-                      src={mainCover}
-                      alt={project.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute top-2 left-2 px-2 py-0.5 bg-ink-green text-paper text-[10px] font-bold uppercase tracking-wider border border-brass">
-                      Site Overview
-                    </div>
-                  </div>
-
-                  {uniqueImages.length > 1 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {uniqueImages.map((imgUrl, i) => (
-                        <div
-                          key={i}
-                          className="shrink-0 size-16 border border-line overflow-hidden bg-paper"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Gallery photo ${i + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {/* Gallery with interactive left/right slider & clickable thumbnail strip */}
+              {uniqueImages.length > 0 && (
+                <GalleryImageSlider
+                  images={uniqueImages}
+                  title={project.name}
+                  badgeText="Site Overview"
+                />
               )}
 
               {/* Description */}

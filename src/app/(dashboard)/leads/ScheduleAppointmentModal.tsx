@@ -30,6 +30,9 @@ interface ScheduleAppointmentModalProps {
     assignedSubRoleId?: { _id: string; name: string; email: string };
   } | null;
   onSuccess: () => void;
+  isStaffSelfOnly?: boolean;
+  currentUserId?: string;
+  currentUserName?: string;
 }
 
 const PRESET_AGENDAS = [
@@ -45,6 +48,9 @@ export default function ScheduleAppointmentModal({
   onClose,
   lead,
   onSuccess,
+  isStaffSelfOnly = false,
+  currentUserId,
+  currentUserName,
 }: ScheduleAppointmentModalProps) {
   const [meetingMode, setMeetingMode] = useState<
     "In-Person" | "Virtual" | "Call"
@@ -80,7 +86,7 @@ export default function ScheduleAppointmentModal({
   // Load Sub-roles (operational sub-roles excluding admin & super_admin)
   useEffect(() => {
     async function loadSubRoles() {
-      if (!isOpen) return;
+      if (!isOpen || isStaffSelfOnly) return;
       setIsRolesLoading(true);
       try {
         const res = await fetch("/api/roles");
@@ -124,10 +130,10 @@ export default function ScheduleAppointmentModal({
         setIsStaffLoading(false);
       }
     }
-    if (isOpen && lead) {
+    if (isOpen && lead && !isStaffSelfOnly) {
       loadStaff();
     }
-  }, [isOpen, lead, selectedSubRoleId]);
+  }, [isOpen, lead, selectedSubRoleId, isStaffSelfOnly]);
 
   if (!isOpen || !lead) return null;
 
@@ -142,7 +148,7 @@ export default function ScheduleAppointmentModal({
       return;
     }
 
-    if (assignTarget === "sub_role" && !selectedStaffId) {
+    if (!isStaffSelfOnly && assignTarget === "sub_role" && !selectedStaffId) {
       toast.error("Please select a staff member for the appointment");
       return;
     }
@@ -158,7 +164,11 @@ export default function ScheduleAppointmentModal({
         durationMinutes: 45,
       };
 
-      if (assignTarget === "sub_role" && selectedStaffId) {
+      if (isStaffSelfOnly) {
+        if (currentUserId) {
+          payload.assignedSubRoleId = currentUserId;
+        }
+      } else if (assignTarget === "sub_role" && selectedStaffId) {
         payload.assignedSubRoleId = selectedStaffId;
       }
 
@@ -357,6 +367,21 @@ export default function ScheduleAppointmentModal({
             </div>
 
             {/* Assign Meeting To Block */}
+            {isStaffSelfOnly ? (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-blue-600 text-white shrink-0">
+                  <User className="size-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    Own Appointment{currentUserName ? ` (${currentUserName})` : ""}
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    This appointment will be scheduled directly under your account.
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
@@ -484,6 +509,7 @@ export default function ScheduleAppointmentModal({
                 </div>
               )}
             </div>
+            )}
 
             {/* Footer Actions */}
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">

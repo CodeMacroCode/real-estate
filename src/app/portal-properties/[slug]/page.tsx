@@ -15,6 +15,7 @@ import { PropertyDetailInquiryForm } from "@/components/property/PropertyDetailI
 import { InteractiveFloorMapViewer } from "@/components/property/InteractiveFloorMapViewer";
 import { PropertyOverviewSpecs } from "@/components/property/PropertyOverviewSpecs";
 import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { GalleryImageSlider } from "@/components/portal/GalleryImageSlider";
 import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
@@ -364,37 +365,13 @@ export default async function PublicPropertyDetailPage({
                 </div>
               </div>
 
-              {/* Gallery with main image plus thumbnail strip */}
-              {mainImage && (
-                <div className="bg-card-white border border-line p-4 space-y-3">
-                  <div className="aspect-[16/9] w-full bg-paper border border-line overflow-hidden relative">
-                    <img
-                      src={mainImage}
-                      alt={property.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute top-2 left-2 px-2 py-0.5 bg-ink-green text-paper text-[10px] font-bold uppercase tracking-wider border border-brass">
-                      Featured View
-                    </div>
-                  </div>
-
-                  {uniqueImages.length > 1 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {uniqueImages.map((imgUrl, i) => (
-                        <div
-                          key={i}
-                          className="shrink-0 size-16 border border-line overflow-hidden bg-paper"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Gallery photo ${i + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {/* Gallery with interactive left/right slider, fullscreen preview & thumbnail strip */}
+              {uniqueImages.length > 0 && (
+                <GalleryImageSlider
+                  images={uniqueImages}
+                  title={property.title}
+                  badgeText="Featured View"
+                />
               )}
 
               {/* Specs as a ruled grid (PropertyOverviewSpecs) */}

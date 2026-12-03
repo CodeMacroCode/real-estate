@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
-import { ExternalLink, Play, X } from "lucide-react";
+import React from "react";
+import { ExternalLink, Play } from "lucide-react";
 import {
   extractYouTubeVideoId,
+  getInstagramEmbedUrl,
   getSocialPlatformLabel,
-  getYouTubeThumbnailUrl,
 } from "@/lib/socialMediaUtils";
 
 export interface SocialShowcaseItem {
@@ -29,12 +29,6 @@ export function SocialMediaShowcase({
   heading = "Property Walkthroughs & Social Highlights",
   compactSingle = false,
 }: SocialMediaShowcaseProps) {
-  const [activeVideo, setActiveVideo] = useState<{
-    title: string;
-    youtubeId: string;
-    originalUrl: string;
-  } | null>(null);
-
   const validItems = items.filter(
     (item) =>
       Boolean(item.socialMediaUrl) &&
@@ -56,7 +50,13 @@ export function SocialMediaShowcase({
           : "w-full bg-[#141414] text-white py-12 my-12"
       }
     >
-      <div className={compactSingle ? "space-y-4" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6"}>
+      <div
+        className={
+          compactSingle
+            ? "space-y-4"
+            : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6"
+        }
+      >
         {!compactSingle && (
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
@@ -73,47 +73,117 @@ export function SocialMediaShowcase({
         <div
           className={
             compactSingle
-              ? "grid grid-cols-1 max-w-sm gap-4"
-              : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"
+              ? "grid grid-cols-1 max-w-md gap-4 items-stretch"
+              : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch"
           }
         >
           {validItems.map((item) => {
             const ytId = extractYouTubeVideoId(item.socialMediaUrl);
-            const thumbSrc = ytId
-              ? getYouTubeThumbnailUrl(ytId)
-              : item.fallbackImageUrl || "";
+            const instaEmbedUrl = getInstagramEmbedUrl(item.socialMediaUrl);
             const platformLabel = getSocialPlatformLabel(item.socialMediaUrl);
-            const ctaText = ytId ? "Watch Video →" : "View Post →";
 
-            const cardBody = (
-              <>
-                <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
-                  {thumbSrc ? (
+            if (ytId || instaEmbedUrl) {
+              const iframeSrc = ytId
+                ? `https://www.youtube.com/embed/${ytId}?rel=0`
+                : instaEmbedUrl!;
+              const ctaLabel = ytId
+                ? "Watch on YouTube →"
+                : "Watch on Instagram →";
+
+              return (
+                <div
+                  key={item.id}
+                  className="bg-[#222225] border border-white/10 rounded-xl overflow-hidden flex flex-col h-full"
+                >
+                  <div
+                    style={{
+                      left: 0,
+                      width: "100%",
+                      height: 0,
+                      position: "relative",
+                      paddingBottom: "56.25%",
+                    }}
+                    className="bg-black overflow-hidden"
+                  >
+                    <iframe
+                      src={iframeSrc}
+                      title={item.title}
+                      style={{
+                        top: 0,
+                        left: 0,
+                        width: "100%",
+                        height: "100%",
+                        position: "absolute",
+                        border: 0,
+                      }}
+                      allowFullScreen
+                      scrolling="no"
+                      allow="accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;"
+                      referrerPolicy="strict-origin"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div className="p-4 text-center flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug">
+                        {item.title}
+                      </h3>
+                      {item.subtitle && (
+                        <p className="text-xs text-zinc-400 mt-1 line-clamp-1">
+                          {item.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <a
+                      href={item.socialMediaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors inline-flex items-center justify-center gap-1"
+                    >
+                      <span>{ctaLabel}</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <a
+                key={item.id}
+                href={item.socialMediaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-[#222225] border border-white/10 hover:border-amber-400/60 rounded-xl overflow-hidden flex flex-col h-full group transition-all"
+              >
+                <div
+                  style={{
+                    left: 0,
+                    width: "100%",
+                    height: 0,
+                    position: "relative",
+                    paddingBottom: "56.25%",
+                  }}
+                  className="bg-zinc-900 overflow-hidden"
+                >
+                  {item.fallbackImageUrl ? (
                     <img
-                      src={thumbSrc}
+                      src={item.fallbackImageUrl}
                       alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center">
+                    <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 flex items-center justify-center">
                       <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                         {platformLabel}
                       </span>
                     </div>
                   )}
                   <div className="absolute inset-0 bg-black/25 group-hover:bg-black/15 transition-colors flex items-center justify-center">
-                    <div
-                      className={`flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-110 ${
-                        ytId
-                          ? "w-14 h-10 rounded-xl bg-[#FF0000] text-white"
-                          : "size-12 rounded-full bg-amber-400 text-slate-950"
-                      }`}
-                    >
+                    <div className="size-12 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-110">
                       <Play className="size-5 fill-current ml-0.5" />
                     </div>
                   </div>
                 </div>
-
                 <div className="p-4 text-center flex-1 flex flex-col justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug">
@@ -126,40 +196,9 @@ export function SocialMediaShowcase({
                     )}
                   </div>
                   <div className="mt-3 text-xs font-bold text-amber-400 group-hover:text-amber-300 transition-colors">
-                    {ctaText}
+                    View Post &rarr;
                   </div>
                 </div>
-              </>
-            );
-
-            if (ytId) {
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    setActiveVideo({
-                      title: item.title,
-                      youtubeId: ytId,
-                      originalUrl: item.socialMediaUrl,
-                    })
-                  }
-                  className="bg-[#222225] border border-white/10 hover:border-amber-400/60 rounded-xl overflow-hidden flex flex-col text-left group transition-all cursor-pointer"
-                >
-                  {cardBody}
-                </button>
-              );
-            }
-
-            return (
-              <a
-                key={item.id}
-                href={item.socialMediaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-[#222225] border border-white/10 hover:border-amber-400/60 rounded-xl overflow-hidden flex flex-col group transition-all"
-              >
-                {cardBody}
               </a>
             );
           })}
@@ -179,51 +218,6 @@ export function SocialMediaShowcase({
           </div>
         )}
       </div>
-
-      {/* Embedded YouTube Player Modal */}
-      {activeVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/80 backdrop-blur-xs"
-            onClick={() => setActiveVideo(null)}
-          />
-          <div className="relative bg-[#18181b] border border-white/15 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl z-10">
-            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3">
-              <h4 className="text-sm font-bold text-white truncate">
-                {activeVideo.title}
-              </h4>
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={activeVideo.originalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
-                >
-                  <span>Open on YouTube</span>
-                  <ExternalLink className="size-3" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setActiveVideo(null)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                  aria-label="Close video player"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </div>
-            <div className="aspect-video w-full bg-black">
-              <iframe
-                src={`https://www.youtube.com/embed/${activeVideo.youtubeId}?autoplay=1`}
-                title={activeVideo.title}
-                className="w-full h-full"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

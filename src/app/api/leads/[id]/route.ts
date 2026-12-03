@@ -6,6 +6,7 @@ import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
 import { recordAuditEvent } from '@/services/auditService';
+import { canUserAccessLead } from '@/lib/leadScoping';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,28 +40,32 @@ export async function GET(
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
-    // Scoping Verification
-    if (isAdmin && (lead.adminId as any)._id?.toString() !== authContext.user._id.toString() && lead.adminId.toString() !== authContext.user._id.toString()) {
-      return errorResponse('Access denied', 403);
+    let parentAdminId: string | undefined;
+    if (!isSuperAdmin && !isAdmin) {
+      const currentUser = await User.findById(authContext.user._id)
+        .select('parentAdminId')
+        .lean();
+      parentAdminId = currentUser?.parentAdminId?.toString();
     }
 
-    if (!isSuperAdmin && !isAdmin) {
-      const currentUser = await User.findById(authContext.user._id).lean();
-      const parentAdminId = currentUser?.parentAdminId?.toString();
-      const leadAdminId = (lead.adminId as any)._id?.toString() || lead.adminId.toString();
+    const leadAdminId = (lead.adminId as any)._id?.toString() || lead.adminId.toString();
+    const leadAssignedId =
+      (lead.assignedSubRoleId as any)?._id?.toString() ||
+      lead.assignedSubRoleId?.toString() ||
+      null;
+    const leadCreatedById = lead.createdById?.toString() || null;
 
-      if (parentAdminId !== leadAdminId) {
-        return errorResponse('Access denied', 403);
-      }
-
-      // If sales executive, ensure assigned
-      if (
-        roleSlug === 'sales_executive' &&
-        (lead.assignedSubRoleId as any)?._id?.toString() !== authContext.user._id.toString() &&
-        lead.createdById.toString() !== authContext.user._id.toString()
-      ) {
-        return errorResponse('Access denied', 403);
-      }
+    if (
+      !canUserAccessLead({
+        userId: authContext.user._id.toString(),
+        roleSlug,
+        parentAdminId,
+        leadAdminId,
+        leadAssignedSubRoleId: leadAssignedId,
+        leadCreatedById,
+      })
+    ) {
+      return errorResponse('Access denied', 403);
     }
 
     return jsonResponse(lead);
@@ -95,15 +100,25 @@ export async function PUT(
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
-    if (isAdmin && lead.adminId.toString() !== authContext.user._id.toString()) {
-      return errorResponse('Access denied', 403);
+    let parentAdminId: string | undefined;
+    if (!isSuperAdmin && !isAdmin) {
+      const currentUser = await User.findById(authContext.user._id)
+        .select('parentAdminId')
+        .lean();
+      parentAdminId = currentUser?.parentAdminId?.toString();
     }
 
-    if (!isSuperAdmin && !isAdmin) {
-      const currentUser = await User.findById(authContext.user._id).lean();
-      if (currentUser?.parentAdminId?.toString() !== lead.adminId.toString()) {
-        return errorResponse('Access denied', 403);
-      }
+    if (
+      !canUserAccessLead({
+        userId: authContext.user._id.toString(),
+        roleSlug,
+        parentAdminId,
+        leadAdminId: lead.adminId.toString(),
+        leadAssignedSubRoleId: lead.assignedSubRoleId?.toString() || null,
+        leadCreatedById: lead.createdById?.toString() || null,
+      })
+    ) {
+      return errorResponse('Access denied', 403);
     }
 
     const body = await req.json();
