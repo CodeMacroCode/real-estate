@@ -5,7 +5,6 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Property } from "@/models/Property";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
-import { shouldAutoUnpublishStatus } from "@/services/propertyService";
 import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
@@ -68,16 +67,8 @@ export async function PATCH(
         ? Boolean(body.featuredProperty)
         : property.publishing.featuredProperty;
 
-    // Quality gate: Cannot publish if status is inactive or terminal
+    // Quality gate: Check required public marketing fields
     if (targetPublishState) {
-      if (await shouldAutoUnpublishStatus(property.status)) {
-        return errorResponse(
-          `Cannot publish property on website while status is '${property.status}'. Status must be 'Available' or 'Hold'.`,
-          400,
-        );
-      }
-
-      // Check required public marketing fields
       const hasPrice =
         (property.pricing?.price && property.pricing.price > 0) ||
         (property.pricing?.pricingMode === "per_sqft" &&

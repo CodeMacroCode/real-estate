@@ -90,6 +90,12 @@ export interface IWebsiteSettingDocument extends Document {
     teamSizeCount?: string;
     highlights?: Array<{ title: string; description: string }>;
   };
+  newsItems?: Array<{
+    title: string;
+    category?: string;
+    url: string;
+  }>;
+  homeTemplate?: "default" | "template1";
   seo?: IWebsiteSeoSettings;
   createdAt: Date;
   updatedAt: Date;
@@ -188,6 +194,18 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
           description: { type: String, trim: true, default: "" },
         },
       ],
+    },
+    newsItems: [
+      {
+        title: { type: String, trim: true, default: "" },
+        category: { type: String, trim: true, default: "" },
+        url: { type: String, trim: true, default: "" },
+      },
+    ],
+    homeTemplate: {
+      type: String,
+      enum: ["default", "template1"],
+      default: "template1",
     },
     seo: {
       metaTitle: { type: String, trim: true, default: "" },

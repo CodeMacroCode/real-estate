@@ -90,6 +90,10 @@ const NON_RESIDENTIAL_PROPERTY_TYPE_SLUGS = new Set([
   "farm_land",
   "farm",
   "na_plot",
+  "residential_plot",
+  "commercial_plot",
+  "plot",
+  "land",
   "pre_leased_commercial",
   "pre_leased",
   "income_generating_property",
@@ -229,7 +233,9 @@ export function shouldHideResidentialSpecsSection(
     slug.includes("industrial") ||
     slug.includes("commercial_land") ||
     slug.includes("agricultur") ||
-    slug === "na_plot" ||
+    slug.includes("plot") ||
+    slug === "land" ||
+    slug.endsWith("_land") ||
     slug.includes("pre_leased") ||
     slug.includes("income_generat")
   );

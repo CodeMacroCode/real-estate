@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import {
   getPublicProperties,
+  getPublicProjects,
   resolveAdminByHostOrSlug,
   getTopLocationsForTenant,
 } from "@/services/publicPortalService";
@@ -42,6 +43,7 @@ interface PublicPropertiesPageProps {
     minPrice?: string;
     maxPrice?: string;
     featured?: string;
+    previewTemplate?: string;
     search?: string;
     page?: string;
     limit?: string;
@@ -112,23 +114,28 @@ export default async function PublicPropertiesPage({
     ? { ...resolvedSearchParams, agency: undefined, adminId: undefined }
     : resolvedSearchParams;
 
-  const initialData = await getPublicProperties({
-    adminId: targetAdminId,
-    category: resolvedSearchParams.category,
-    propertyType: resolvedSearchParams.propertyType,
-    transactionType: resolvedSearchParams.transactionType,
-    city: resolvedSearchParams.city,
-    bedrooms: resolvedSearchParams.bedrooms,
-    minPrice: resolvedSearchParams.minPrice,
-    maxPrice: resolvedSearchParams.maxPrice,
-    featured: resolvedSearchParams.featured,
-    search: resolvedSearchParams.search,
-    page: resolvedSearchParams.page || 1,
-    limit: resolvedSearchParams.limit || 12,
-    sort: resolvedSearchParams.sort,
-  });
-
-  const topLocations = await getTopLocationsForTenant(targetAdminId);
+  const [initialData, initialProjectsData, topLocations] = await Promise.all([
+    getPublicProperties({
+      adminId: targetAdminId,
+      category: resolvedSearchParams.category,
+      propertyType: resolvedSearchParams.propertyType,
+      transactionType: resolvedSearchParams.transactionType,
+      city: resolvedSearchParams.city,
+      bedrooms: resolvedSearchParams.bedrooms,
+      minPrice: resolvedSearchParams.minPrice,
+      maxPrice: resolvedSearchParams.maxPrice,
+      featured: resolvedSearchParams.featured,
+      search: resolvedSearchParams.search,
+      page: resolvedSearchParams.page || 1,
+      limit: resolvedSearchParams.limit || 12,
+      sort: resolvedSearchParams.sort,
+    }),
+    getPublicProjects({
+      adminId: targetAdminId,
+      limit: 8,
+    }),
+    getTopLocationsForTenant(targetAdminId),
+  ]);
 
   const proto =
     (headerList.get("x-forwarded-proto") || "").split(",")[0].trim() ||
@@ -140,6 +147,29 @@ export default async function PublicPropertiesPage({
     agencyBranding,
     url: pageUrl,
   });
+
+  const previewTemplateOverride =
+    resolvedSearchParams.previewTemplate === "default" ||
+    resolvedSearchParams.previewTemplate === "template1"
+      ? resolvedSearchParams.previewTemplate
+      : undefined;
+
+  const effectiveAgencyBranding = agencyBranding
+    ? {
+        ...agencyBranding,
+        ...(isCustomDomain
+          ? { customDomain: agencyBranding.customDomain || normalizedHost }
+          : {}),
+        ...(previewTemplateOverride
+          ? {
+              settings: {
+                ...(agencyBranding.settings || {}),
+                homeTemplate: previewTemplateOverride,
+              },
+            }
+          : {}),
+      }
+    : agencyBranding;
 
   return (
     <div
@@ -175,16 +205,10 @@ export default async function PublicPropertiesPage({
       <main className="flex-1">
         <PublicPortalClient
           initialProperties={initialData.properties}
+          initialProjects={initialProjectsData.projects}
           initialPagination={initialData.pagination}
           searchParams={clientSearchParams}
-          agencyBranding={
-            isCustomDomain && agencyBranding
-              ? {
-                  ...agencyBranding,
-                  customDomain: agencyBranding.customDomain || normalizedHost,
-                }
-              : agencyBranding
-          }
+          agencyBranding={effectiveAgencyBranding}
         />
       </main>
       <PublicFooter

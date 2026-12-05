@@ -20,6 +20,10 @@ import {
   Image as ImageIcon,
   FileText,
   Home,
+  Newspaper,
+  Plus,
+  Trash2,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -56,6 +60,8 @@ export function WebmasterModal({
     | "social"
     | "regulatory"
     | "footer"
+    | "news"
+    | "templates"
     | "seo"
   >("branding");
 
@@ -72,6 +78,9 @@ export function WebmasterModal({
   const [geocoding, setGeocoding] = useState(false);
   const [geoResults, setGeoResults] = useState<any[]>([]);
   const [geoError, setGeoError] = useState("");
+  const [previewTemplateModal, setPreviewTemplateModal] = useState<
+    "template1" | "default" | null
+  >(null);
 
   const MAPTILER_KEY = "CWVeoDxzhkO07kO693u0";
 
@@ -358,6 +367,8 @@ export function WebmasterModal({
             { id: "social", label: "Social Platforms", Icon: Globe },
             { id: "regulatory", label: "RERA Badge", Icon: ShieldCheck },
             { id: "footer", label: "Footer Section", Icon: Layout },
+            { id: "news", label: "News (60s)", Icon: Newspaper },
+            { id: "templates", label: "Template Design", Icon: Layout },
             { id: "seo", label: "SEO & Metadata", Icon: Search },
           ].map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
@@ -1940,6 +1951,357 @@ export function WebmasterModal({
               </div>
             </div>
           )}
+
+          {/* 9. Real Estate News in 60 Seconds Tab */}
+          {activeTab === "news" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Real Estate News in 60 Seconds (Top 5)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Add or edit up to 5 short market update reels or videos using YouTube or Instagram links (
+                    {Array.isArray(formData.newsItems) ? Math.min(formData.newsItems.length, 5) : 0}/5).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    Array.isArray(formData.newsItems) &&
+                    formData.newsItems.length >= 5
+                  }
+                  onClick={() => {
+                    const current = Array.isArray(formData.newsItems)
+                      ? formData.newsItems
+                      : [];
+                    if (current.length >= 5) return;
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      newsItems: [
+                        ...current,
+                        { title: "", category: "", url: "" },
+                      ],
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  Add News Video
+                </button>
+              </div>
+
+              {(!Array.isArray(formData.newsItems) ||
+                formData.newsItems.length === 0) && (
+                <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-500">
+                  No news videos added yet. Click &ldquo;Add News Video&rdquo; to add a YouTube or Instagram link.
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {(Array.isArray(formData.newsItems) ? formData.newsItems : []).map(
+                  (item: { title?: string; category?: string; url?: string }, idx: number) => (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          News Item #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (formData.newsItems || []).filter(
+                              (_: any, i: number) => i !== idx
+                            );
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              newsItems: next,
+                            }));
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Headline / Title *
+                          </label>
+                          <input
+                            type="text"
+                            value={item.title || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], title: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="e.g. RERA Update: Stamp Duty Benefits Explained"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Category Badge (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={item.category || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], category: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="e.g. Market Update, RERA, Investment"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            YouTube or Instagram Link *
+                          </label>
+                          <input
+                            type="url"
+                            value={item.url || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], url: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="https://www.youtube.com/watch?v=... or https://www.instagram.com/reel/..."
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 10. Home Template Design Tab */}
+          {activeTab === "templates" && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Public Website Home Template Design
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Choose which layout style your public website Home page displays to visitors.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    id: "template1" as const,
+                    badge: "Template Design 1",
+                    title: "Modern Showcase Layout",
+                    description:
+                      "Centered New Projects & Top 5 Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
+                    highlights: [
+                      "New Projects + Top 5 Properties (5-column single row)",
+                      "Top 5 City Filter Pills & See More buttons",
+                      "Property & New Projects Video Showcase + News in 60s",
+                    ],
+                  },
+                  {
+                    id: "default" as const,
+                    badge: "Default Template",
+                    title: "Classic Editorial Blueprint",
+                    description:
+                      "Original editorial real estate portal layout featuring Featured Listing spotlight, searchable Curated Property Register, Interactive Floor Blueprint viewer, and Video Showcase.",
+                    highlights: [
+                      "01 — Featured Listing spotlight + companion cards",
+                      "02 — Curated Property Register with sort & pagination",
+                      "03 — Interactive Floor Blueprint & Technical Verification",
+                    ],
+                  },
+                ].map((tpl) => {
+                  const selected =
+                    (formData.homeTemplate || "template1") === tpl.id;
+                  const primaryColor =
+                    formData.theme?.primaryColor || "#0e3b2e";
+                  const accentColor = formData.theme?.accentColor || "#b5822c";
+                  const paperColor = formData.theme?.paperColor || "#f6f2ea";
+
+                  return (
+                    <div
+                      key={tpl.id}
+                      onClick={() =>
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          homeTemplate: tpl.id,
+                        }))
+                      }
+                      className={`text-left p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                        selected
+                          ? "border-blue-600 bg-blue-50/60 shadow-sm"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                              selected
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {tpl.badge}
+                          </span>
+                          {selected && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700">
+                              <CheckCircle2 className="size-3.5" />
+                              Active
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Mini Visual Wireframe Preview */}
+                        <div
+                          className="rounded-lg border border-slate-200 p-2.5 space-y-2"
+                          style={{ backgroundColor: paperColor }}
+                        >
+                          <div
+                            className="h-6 rounded flex items-center justify-between px-2"
+                            style={{ backgroundColor: primaryColor }}
+                          >
+                            <span className="w-12 h-1.5 rounded bg-white/80" />
+                            <span
+                              className="w-6 h-2.5 rounded"
+                              style={{ backgroundColor: accentColor }}
+                            />
+                          </div>
+
+                          {tpl.id === "template1" ? (
+                            <div className="space-y-1.5">
+                              <div className="flex justify-center gap-1">
+                                {[1, 2, 3, 4].map((n) => (
+                                  <span
+                                    key={n}
+                                    className="w-5 h-1.5 rounded-full"
+                                    style={{
+                                      backgroundColor:
+                                        n === 1 ? accentColor : "#cbd5e1",
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-5 gap-1">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="h-6 rounded bg-white border border-slate-200"
+                                  />
+                                ))}
+                              </div>
+                              <div className="h-5 rounded bg-slate-900 grid grid-cols-5 gap-1 p-1">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="rounded-xs bg-white/20"
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <div className="grid grid-cols-3 gap-1">
+                                <div className="col-span-2 h-7 rounded bg-white border border-slate-300" />
+                                <div className="h-7 rounded bg-white border border-slate-200" />
+                              </div>
+                              <div className="grid grid-cols-3 gap-1">
+                                {[1, 2, 3].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="h-5 rounded bg-white border border-slate-200"
+                                  />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-2 gap-1">
+                                <div className="h-5 rounded bg-white border border-slate-300" />
+                                <div className="h-5 rounded bg-white border border-slate-200" />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">
+                            {tpl.title}
+                          </h4>
+                          <p className="text-xs text-slate-600 leading-relaxed mt-1">
+                            {tpl.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 pt-2 border-t border-slate-200/80">
+                        <ul className="space-y-1 text-[11px] text-slate-600">
+                          {tpl.highlights.map((h) => (
+                            <li key={h} className="flex items-start gap-1.5">
+                              <span className="text-blue-600 font-bold">•</span>
+                              <span>{h}</span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewTemplateModal(tpl.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 rounded-lg transition cursor-pointer"
+                          >
+                            <Eye className="size-3.5" />
+                            <span>Preview Demo</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                homeTemplate: tpl.id,
+                              }));
+                            }}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                              selected
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            }`}
+                          >
+                            {selected ? "Selected" : "Select Template"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
@@ -1977,6 +2339,84 @@ export function WebmasterModal({
           </div>
         </div>
       </div>
+
+      {/* Live Template Preview Demo Modal */}
+      {previewTemplateModal && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Eye className="size-4 text-blue-600" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Live Preview Demo &mdash;{" "}
+                    {previewTemplateModal === "template1"
+                      ? "Template Design 1 (Modern Showcase)"
+                      : "Default Template (Classic Editorial)"}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Interactive live preview using your agency&apos;s real listings, projects, and branding.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/portal-properties?${
+                    agencySlug
+                      ? `agency=${encodeURIComponent(agencySlug)}&`
+                      : adminId
+                        ? `adminId=${encodeURIComponent(adminId)}&`
+                        : ""
+                  }previewTemplate=${previewTemplateModal}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition"
+                >
+                  <span>Open in New Tab</span>
+                  <ExternalLink className="size-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      homeTemplate: previewTemplateModal,
+                    }));
+                    setPreviewTemplateModal(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition cursor-pointer"
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  <span>Use This Template</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateModal(null)}
+                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                  aria-label="Close preview"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 bg-slate-100">
+              <iframe
+                src={`/portal-properties?${
+                  agencySlug
+                    ? `agency=${encodeURIComponent(agencySlug)}&`
+                    : adminId
+                      ? `adminId=${encodeURIComponent(adminId)}&`
+                      : ""
+                }previewTemplate=${previewTemplateModal}`}
+                title="Template Preview Demo"
+                className="w-full h-full border-0"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

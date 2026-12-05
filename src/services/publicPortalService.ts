@@ -429,7 +429,7 @@ export async function getPublicProperties(
 
   const query: FilterQuery<IPropertyDocument> = {
     "publishing.publishOnWebsite": true,
-    status: "Available",
+    status: { $nin: ["Archived", "Deleted"] },
   };
 
   if (params.adminId) {

@@ -19,15 +19,19 @@ export interface SocialShowcaseItem {
 interface SocialMediaShowcaseProps {
   items: SocialShowcaseItem[];
   channelUrl?: string;
+  eyebrow?: string;
   heading?: string;
   compactSingle?: boolean;
+  columns?: 4 | 5;
 }
 
 export function SocialMediaShowcase({
   items,
   channelUrl,
+  eyebrow = "Video & Social Showcase",
   heading = "Property Walkthroughs & Social Highlights",
   compactSingle = false,
+  columns = 4,
 }: SocialMediaShowcaseProps) {
   const validItems = items.filter(
     (item) =>
@@ -37,10 +41,12 @@ export function SocialMediaShowcase({
 
   if (validItems.length === 0) return null;
 
-  const validChannelUrl =
-    channelUrl && /^https?:\/\//i.test(channelUrl.trim())
-      ? channelUrl.trim()
-      : "";
+  const rawChannelUrl = channelUrl?.trim() || "";
+  const validChannelUrl = rawChannelUrl
+    ? /^https?:\/\//i.test(rawChannelUrl)
+      ? rawChannelUrl
+      : `https://${rawChannelUrl}`
+    : "";
 
   return (
     <section
@@ -61,7 +67,7 @@ export function SocialMediaShowcase({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-400 block">
-                Video &amp; Social Showcase
+                {eyebrow}
               </span>
               <h2 className="font-serif text-2xl sm:text-3xl font-bold text-white mt-1">
                 {heading}
@@ -74,7 +80,9 @@ export function SocialMediaShowcase({
           className={
             compactSingle
               ? "grid grid-cols-1 max-w-md gap-4 items-stretch"
-              : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch"
+              : columns === 5
+                ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 items-stretch"
+                : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch"
           }
         >
           {validItems.map((item) => {
@@ -210,9 +218,9 @@ export function SocialMediaShowcase({
               href={validChannelUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#FACC15] hover:bg-[#eab308] text-slate-950 text-xs font-bold transition-colors shadow-md"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brass hover:bg-brass-hover text-paper text-xs font-bold transition-colors shadow-sm"
             >
-              <span>View YouTube Channel</span>
+              <span>Visit YouTube Channel</span>
               <ExternalLink className="size-3.5" />
             </a>
           </div>

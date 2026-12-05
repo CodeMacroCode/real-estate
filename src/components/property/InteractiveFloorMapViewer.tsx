@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { formatFloorOrdinal } from "@/lib/portalUtils";
+import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 
 export interface FloorPlanHotspot {
   id?: string;
@@ -81,6 +82,7 @@ export function InteractiveFloorMapViewer({
 
   const safeFloor = floorPlans?.[activeFloorIndex] || floorPlans?.[0];
   const thumbCount = safeFloor ? 1 + propertyImages.length : 0;
+  const hideResidentialSpecs = shouldHideResidentialSpecsSection(propertyType);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -256,19 +258,19 @@ export function InteractiveFloorMapViewer({
                     <dd className="font-bold text-ink mt-0.5">{propertyType}</dd>
                   </div>
                 )}
-                {bedrooms !== undefined && bedrooms !== null && (
+                {!hideResidentialSpecs && bedrooms !== undefined && bedrooms !== null && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Bedrooms</dt>
                     <dd className="font-bold text-ink mt-0.5">{bedrooms} BHK</dd>
                   </div>
                 )}
-                {bathrooms !== undefined && bathrooms !== null && (
+                {!hideResidentialSpecs && bathrooms !== undefined && bathrooms !== null && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Bathrooms</dt>
                     <dd className="font-bold text-ink mt-0.5">{bathrooms} Baths</dd>
                   </div>
                 )}
-                {furnishing && (
+                {!hideResidentialSpecs && furnishing && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Furnishing</dt>
                     <dd className="font-bold text-ink mt-0.5">{furnishing}</dd>
@@ -284,34 +286,36 @@ export function InteractiveFloorMapViewer({
             </div>
 
             {/* Features & Amenities */}
-            <div>
-              <h4 className="text-[11px] font-bold text-ink uppercase tracking-wider mb-2.5 pb-1 border-b border-line">
-                Features &amp; Amenities
-              </h4>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(amenities.length > 0
-                  ? amenities.slice(0, 10)
-                  : [
-                      "Balcony",
-                      "Air Conditioning",
-                      "Power Backup",
-                      "Living Room",
-                      "Dining Area",
-                      "Spacious Wardrobes",
-                      "Private Parking",
-                      "24/7 Security",
-                    ]
-                ).map((feat, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-2 text-xs font-medium text-ink bg-card-white px-2.5 py-1.5 border border-line"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-brass shrink-0" strokeWidth={1.5} />
-                    <span className="truncate">{feat}</span>
-                  </div>
-                ))}
+            {!hideResidentialSpecs && (
+              <div>
+                <h4 className="text-[11px] font-bold text-ink uppercase tracking-wider mb-2.5 pb-1 border-b border-line">
+                  Features &amp; Amenities
+                </h4>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(amenities.length > 0
+                    ? amenities.slice(0, 10)
+                    : [
+                        "Balcony",
+                        "Air Conditioning",
+                        "Power Backup",
+                        "Living Room",
+                        "Dining Area",
+                        "Spacious Wardrobes",
+                        "Private Parking",
+                        "24/7 Security",
+                      ]
+                  ).map((feat, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-2 text-xs font-medium text-ink bg-card-white px-2.5 py-1.5 border border-line"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-brass shrink-0" strokeWidth={1.5} />
+                      <span className="truncate">{feat}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 

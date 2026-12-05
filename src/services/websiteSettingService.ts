@@ -97,6 +97,8 @@ export async function getWebsiteSettingsByAdminId(adminId: string) {
       teamSizeCount: "",
       highlights: [],
     },
+    newsItems: [],
+    homeTemplate: "template1",
   };
 
   return JSON.parse(JSON.stringify(defaultObj));
@@ -153,6 +155,20 @@ export async function upsertWebsiteSettings(
       : [],
   };
 
+  const normalizedNewsItems = Array.isArray(payload.newsItems)
+    ? payload.newsItems
+        .map((item) => ({
+          title: String(item?.title || "").trim(),
+          category: String(item?.category || "").trim(),
+          url: String(item?.url || "").trim(),
+        }))
+        .filter((item) => Boolean(item.url || item.title))
+        .slice(0, 5)
+    : [];
+
+  const normalizedHomeTemplate =
+    payload.homeTemplate === "default" ? "default" : "template1";
+
   const updated = await WebsiteSetting.findOneAndUpdate(
     { adminId: new mongoose.Types.ObjectId(adminId) },
     {
@@ -165,6 +181,8 @@ export async function upsertWebsiteSettings(
         regulatory: payload.regulatory,
         footer: payload.footer,
         aboutUs: normalizedAboutUs,
+        newsItems: normalizedNewsItems,
+        homeTemplate: normalizedHomeTemplate,
       },
     },
     { new: true, upsert: true, setDefaultsOnInsert: true, strict: false },
