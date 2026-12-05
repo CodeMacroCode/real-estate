@@ -205,7 +205,7 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
     homeTemplate: {
       type: String,
       enum: ["default", "template1"],
-      default: "template1",
+      default: "default",
     },
     seo: {
       metaTitle: { type: String, trim: true, default: "" },

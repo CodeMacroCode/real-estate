@@ -115,16 +115,29 @@ export function InteractiveFloorMapViewer({
   );
 
   const allThumbnails = [
-    { type: "map", url: currentFloor.planImageUrl, label: currentFloor.floorName },
-    ...propertyImages.map((img, i) => ({ type: "photo", url: img, label: `Photo ${i + 1}` })),
+    ...(currentFloor.planImageUrl?.trim()
+      ? [
+          {
+            type: "map",
+            url: currentFloor.planImageUrl.trim(),
+            label: currentFloor.floorName,
+          },
+        ]
+      : []),
+    ...propertyImages
+      .filter((img) => Boolean(img && img.trim()))
+      .map((img, i) => ({
+        type: "photo",
+        url: img.trim(),
+        label: `Photo ${i + 1}`,
+      })),
   ];
 
   const effectiveThumbIndex =
     activeThumbnailIndex !== null && allThumbnails[activeThumbnailIndex]
       ? activeThumbnailIndex
       : 0;
-  const activeDisplayUrl =
-    allThumbnails[effectiveThumbIndex]?.url || currentFloor.planImageUrl;
+  const activeDisplayUrl = allThumbnails[effectiveThumbIndex]?.url || "";
 
   const handlePrevSlide = () => {
     setActiveThumbnailIndex((prev) => {
@@ -325,23 +338,34 @@ export function InteractiveFloorMapViewer({
             {/* Blueprint border canvas */}
             <div className="absolute inset-0 pointer-events-none border border-line" />
 
-            <img
-              src={activeDisplayUrl}
-              alt={currentFloor.floorName}
-              onClick={() => setIsFullscreen(true)}
-              className="w-full h-full object-contain select-none p-4 relative z-10 cursor-zoom-in"
-            />
+            {activeDisplayUrl ? (
+              <>
+                <img
+                  src={activeDisplayUrl}
+                  alt={currentFloor.floorName}
+                  onClick={() => setIsFullscreen(true)}
+                  className="w-full h-full object-contain select-none p-4 relative z-10 cursor-zoom-in"
+                />
 
-            <button
-              type="button"
-              onClick={() => setIsFullscreen(true)}
-              aria-label="Open fullscreen blueprint preview"
-              title="Full Screen Preview"
-              className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 border border-white/20 transition cursor-pointer"
-            >
-              <Maximize2 className="size-3.5" />
-              <span>Full Screen</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(true)}
+                  aria-label="Open fullscreen blueprint preview"
+                  title="Full Screen Preview"
+                  className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 border border-white/20 transition cursor-pointer"
+                >
+                  <Maximize2 className="size-3.5" />
+                  <span>Full Screen</span>
+                </button>
+              </>
+            ) : (
+              <div className="p-8 text-center text-muted-ink relative z-10 flex flex-col items-center justify-center gap-2">
+                <Building className="size-10 text-brass/70" strokeWidth={1.5} />
+                <p className="text-xs font-semibold text-ink-green">
+                  No blueprint or property image uploaded
+                </p>
+              </div>
+            )}
 
             {allThumbnails.length > 1 && (
               <>

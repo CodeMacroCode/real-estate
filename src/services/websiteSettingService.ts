@@ -98,7 +98,7 @@ export async function getWebsiteSettingsByAdminId(adminId: string) {
       highlights: [],
     },
     newsItems: [],
-    homeTemplate: "template1",
+    homeTemplate: "default",
   };
 
   return JSON.parse(JSON.stringify(defaultObj));
@@ -167,7 +167,7 @@ export async function upsertWebsiteSettings(
     : [];
 
   const normalizedHomeTemplate =
-    payload.homeTemplate === "default" ? "default" : "template1";
+    payload.homeTemplate === "template1" ? "template1" : "default";
 
   const updated = await WebsiteSetting.findOneAndUpdate(
     { adminId: new mongoose.Types.ObjectId(adminId) },

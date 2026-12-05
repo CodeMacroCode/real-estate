@@ -436,7 +436,7 @@ export default function PublicPortalClient({
         <div className="blueprint-divider" />
       </div>
 
-      {agencyBranding?.settings?.homeTemplate === "default" ? (
+      {agencyBranding?.settings?.homeTemplate !== "template1" ? (
         <DefaultHomeTemplate
           initialProperties={initialProperties}
           agencyQuerySuffix={agencyQuerySuffix}

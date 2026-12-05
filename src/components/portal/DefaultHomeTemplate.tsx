@@ -35,19 +35,28 @@ export function DefaultHomeTemplate({
 
   const featuredItem = initialProperties[0];
   const floorPlanSample = featuredItem
-    ? [
-        {
-          floorName: "Layout Blueprint",
-          floorNumber: 1,
-          planImageUrl:
-            featuredItem.media?.floorPlans?.[0] ||
-            featuredItem.media?.featuredImage ||
-            "/uploads/invoices/kola_1793781763751_jej9fx.jpg",
-          roomTitle: featuredItem.title || "Property Blueprint",
-          status: "Available",
-          hotspots: [],
-        },
-      ]
+    ? (featuredItem.media?.floorPlans && featuredItem.media.floorPlans.length > 0
+        ? featuredItem.media.floorPlans.map((url, idx) => ({
+            floorName:
+              featuredItem.media.floorPlans!.length > 1
+                ? `Floor Plan ${idx + 1}`
+                : "Layout Blueprint",
+            floorNumber: idx + 1,
+            planImageUrl: url,
+            roomTitle: featuredItem.title || "Property Blueprint",
+            status: "Available",
+            hotspots: [],
+          }))
+        : [
+            {
+              floorName: "Layout Blueprint",
+              floorNumber: 1,
+              planImageUrl: "",
+              roomTitle: featuredItem.title || "Property Blueprint",
+              status: "Available",
+              hotspots: [],
+            },
+          ])
     : [];
 
   const sortedProperties = [...initialProperties].sort((a, b) => {

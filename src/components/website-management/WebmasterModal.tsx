@@ -2110,18 +2110,6 @@ export function WebmasterModal({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {[
                   {
-                    id: "template1" as const,
-                    badge: "Template Design 1",
-                    title: "Modern Showcase Layout",
-                    description:
-                      "Centered New Projects & Top 5 Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
-                    highlights: [
-                      "New Projects + Top 5 Properties (5-column single row)",
-                      "Top 5 City Filter Pills & See More buttons",
-                      "Property & New Projects Video Showcase + News in 60s",
-                    ],
-                  },
-                  {
                     id: "default" as const,
                     badge: "Default Template",
                     title: "Classic Editorial Blueprint",
@@ -2133,9 +2121,21 @@ export function WebmasterModal({
                       "03 — Interactive Floor Blueprint & Technical Verification",
                     ],
                   },
+                  {
+                    id: "template1" as const,
+                    badge: "Template Design 1",
+                    title: "Modern Showcase Layout",
+                    description:
+                      "Centered New Projects & Top 5 Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
+                    highlights: [
+                      "New Projects + Top 5 Properties (5-column single row)",
+                      "Top 5 City Filter Pills & See More buttons",
+                      "Property & New Projects Video Showcase + News in 60s",
+                    ],
+                  },
                 ].map((tpl) => {
                   const selected =
-                    (formData.homeTemplate || "template1") === tpl.id;
+                    (formData.homeTemplate || "default") === tpl.id;
                   const primaryColor =
                     formData.theme?.primaryColor || "#0e3b2e";
                   const accentColor = formData.theme?.accentColor || "#b5822c";
