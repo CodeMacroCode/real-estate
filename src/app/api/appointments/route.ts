@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Appointment } from '@/models/Appointment';
 import { Lead } from '@/models/Lead';
@@ -17,6 +18,13 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, 'site_visits', 'view') &&
+      !hasPermission(authContext.role, 'follow_ups', 'view')
+    ) {
+      return errorResponse('Forbidden: You lack permission to view appointments', 403);
     }
 
     await connectToDatabase();
@@ -37,7 +45,8 @@ export async function GET(req: NextRequest) {
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
-    const query: any = {};
+    const deletedOnly = searchParams.get('deleted') === 'true';
+    const query: any = { isDeleted: deletedOnly ? true : { $ne: true } };
 
     if (leadIdParam && mongoose.Types.ObjectId.isValid(leadIdParam)) {
       query.leadId = new mongoose.Types.ObjectId(leadIdParam);
@@ -145,7 +154,16 @@ export async function GET(req: NextRequest) {
       })),
     ]);
 
-    return jsonResponse(appointments, 200, {
+    const mappedAppointments = appointments.map((apt: any) => {
+      const fallbackInvoiceUrl = apt.confirmationId?.invoiceUrl;
+      return {
+        ...apt,
+        invoiceUrl: apt.invoiceUrl || fallbackInvoiceUrl || undefined,
+        invoiceName: apt.invoiceName || (fallbackInvoiceUrl ? "Invoice Receipt" : undefined),
+      };
+    });
+
+    return jsonResponse(mappedAppointments, 200, {
       page,
       limit,
       total,
@@ -162,6 +180,13 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, 'site_visits', 'create') &&
+      !hasPermission(authContext.role, 'follow_ups', 'create')
+    ) {
+      return errorResponse('Forbidden: You lack permission to create appointments', 403);
     }
 
     await connectToDatabase();

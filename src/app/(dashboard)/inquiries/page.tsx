@@ -1,6 +1,7 @@
 import React from "react";
 import { getServerAuthContext } from "@/lib/auth/session";
 import { redirect } from "next/navigation";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrPublicInquiries } from "@/services/leadIngestionService";
 import PublicInquiriesClient from "./PublicInquiriesClient";
 
@@ -26,6 +27,10 @@ export default async function PublicInquiriesPage({ searchParams }: InquiriesPag
 
   if (!authContext) {
     redirect("/login");
+  }
+
+  if (!hasPermission(authContext.role, "enquiries", "view")) {
+    redirect("/dashboard");
   }
 
   const resolvedParams = await searchParams;

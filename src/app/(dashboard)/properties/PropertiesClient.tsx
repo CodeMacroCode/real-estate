@@ -27,11 +27,17 @@ import {
   UserCheck,
   CheckCircle2,
   Loader2,
+  FileText,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrPropertyItem } from "@/services/propertyService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
+import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
+import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
 import {
   Table,
   TableHeader,
@@ -46,6 +52,31 @@ import {
 } from "@/components/ui/InfiniteScrollSelect";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { DateRangeFilter } from "@/app/componets/ui/DateRangeFilter";
+import {
+  ExportReportFormat,
+  ExportReportMenu,
+} from "@/components/ui/ExportReportMenu";
+import { fetchAllPaginatedExportItems } from "@/lib/export/tabularReportExport";
+import {
+  ExportableProperty,
+  exportPropertiesReport,
+} from "@/lib/export/realEstateModuleExports";
+import {
+  DEFAULT_PROPERTY_FORM_DATA,
+  PropertyFloorPlanItem,
+  PropertyFormValues,
+  extractPropertyFormState,
+  getExtraSavedAmenities,
+  inferPropertyCategory,
+  isAmenitySelected,
+  resolveMatchingSelectValue,
+  shouldHideResidentialSpecsSection,
+  toggleAmenitySelection,
+} from "@/lib/propertyFormHelpers";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface PropertiesClientProps {
   initialProperties: SsrPropertyItem[];
@@ -70,6 +101,28 @@ export function PropertiesClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateProperty = hasPermission(role, "properties", "create");
+  const canEditProperty = hasPermission(role, "properties", "edit");
+  const canDeleteProperty = hasPermission(role, "properties", "delete");
+  const canExportProperty = hasPermission(role, "properties", "export");
+  const canPublishProperty = hasPermission(role, "properties", "publish");
+  const showTrash = searchParams.get("deleted") === "true";
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    toast.success("Property restored successfully");
+    startTransition(() => {
+      router.refresh();
+    });
+  });
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [categoryFilter, setCategoryFilter] = useState(
@@ -83,6 +136,8 @@ export function PropertiesClient({
   );
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] =
+    useState<ExportReportFormat | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [selectedProperty, setSelectedProperty] = useState<any>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -217,14 +272,15 @@ export function PropertiesClient({
   const [isMastersLoading, setIsMastersLoading] = useState(false);
 
   // Function to dynamically refresh all master settings from API in a single unified hit
-  const refreshMasterOptions = async () => {
+  const refreshMasterOptions = async (): Promise<SsrMasterOption[]> => {
     try {
       setIsMastersLoading(true);
-      const res = await fetch("/api/masters");
+      const res = await fetch("/api/masters?limit=1000", { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json.data) && json.data.length > 0) {
           setLiveMasterOptions(json.data);
+          return json.data;
         }
       }
     } catch (err) {
@@ -232,6 +288,7 @@ export function PropertiesClient({
     } finally {
       setIsMastersLoading(false);
     }
+    return liveMasterOptions;
   };
 
   const ownersFetchedRef = useRef(false);
@@ -295,30 +352,15 @@ export function PropertiesClient({
   };
 
   // Form State
-  const [formData, setFormData] = useState({
-    title: "",
-    propertyCategory: "Residential",
-    propertyType: "apartment",
-    transactionType: "Sale",
-    status: "Available",
-    ownerId: "",
-    city: "Bengaluru",
-    address: "",
-    googleMapsEmbedUrl: "",
-    price: 9500000,
-    monthlyRent: 0,
-    carpetArea: 1250,
-    areaUnit: "Sq. Ft.",
-    bedrooms: 3,
-    bathrooms: 2,
-    furnishing: "Unfurnished",
-    amenities: [] as string[],
-    publishOnWebsite: true,
-  });
+  const [formData, setFormData] = useState<PropertyFormValues>(
+    DEFAULT_PROPERTY_FORM_DATA,
+  );
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(
     null,
   );
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isLoadingEditData, setIsLoadingEditData] = useState(false);
+  const activeEditPropertyIdRef = useRef<string | null>(null);
   const [togglingPublishPropertyId, setTogglingPublishPropertyId] = useState<string | null>(null);
 
   // Image Preview Modal State
@@ -330,22 +372,19 @@ export function PropertiesClient({
   } | null>(null);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
-  const [floorPlans, setFloorPlans] = useState<
-    Array<{
-      floorName: string;
-      floorNumber?: number;
-      planImageUrl: string;
-      hotspots?: Array<{
-        id?: string;
-        xPercent: number;
-        yPercent: number;
-        title: string;
-        subtitle?: string;
-        category?: string;
-      }>;
-    }>
-  >([]);
+  const [floorPlans, setFloorPlans] = useState<PropertyFloorPlanItem[]>([]);
+  const [brochureUrl, setBrochureUrl] = useState<string>("");
+  const [brochureMimeType, setBrochureMimeType] = useState<string>("");
+  const [imageUploadProgress, setImageUploadProgress] = useState<number | null>(null);
+  const [floorPlanUploadProgress, setFloorPlanUploadProgress] = useState<number | null>(null);
+  const [brochureUploadProgress, setBrochureUploadProgress] = useState<number | null>(null);
+  const [brochurePreviewModal, setBrochurePreviewModal] = useState<{
+    title: string;
+    url: string;
+    mimeType?: string;
+  } | null>(null);
   const [isUploadingFloorPlan, setIsUploadingFloorPlan] = useState(false);
+  const [isUploadingBrochure, setIsUploadingBrochure] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -415,33 +454,144 @@ export function PropertiesClient({
     .filter((o) => o.category === "amenities" && o.isActive)
     .sort((a, b) => a.displayOrder - b.displayOrder);
 
+  const renderAmenitiesChips = (activeColorClass: string) => {
+    const baseLabels =
+      amenitiesOptions.length > 0
+        ? amenitiesOptions.map((opt) => opt.label)
+        : [
+            "Gym",
+            "Swimming Pool",
+            "Clubhouse",
+            "24/7 Security",
+            "Power Backup",
+            "Covered Parking",
+          ];
+    const extraSaved = getExtraSavedAmenities(formData.amenities, baseLabels);
+    const chipLabels = [...baseLabels, ...extraSaved];
+
+    return chipLabels.map((label) => {
+      const isChecked = isAmenitySelected(formData.amenities, label);
+      return (
+        <button
+          key={label}
+          type="button"
+          onClick={() =>
+            setFormData({
+              ...formData,
+              amenities: toggleAmenitySelection(formData.amenities, label),
+            })
+          }
+          className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
+            isChecked
+              ? activeColorClass
+              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+          }`}
+        >
+          {isChecked ? "✓ " : "+ "}
+          {label}
+        </button>
+      );
+    });
+  };
+
+  const hideResidentialSpecs = shouldHideResidentialSpecsSection(
+    formData.propertyType,
+  );
+
+  const renderResidentialSpecsSection = (accent: "blue" | "indigo") => {
+    const focusRingClass =
+      accent === "indigo" ? "focus:ring-indigo-500" : "focus:ring-blue-500";
+    const activeChipClass =
+      accent === "indigo"
+        ? "bg-indigo-600 text-white border-indigo-600"
+        : "bg-blue-600 text-white border-blue-600";
+
+    return (
+      <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Furnishing (Master Settings)
+          </label>
+          <SearchSelect
+            value={formData.furnishing}
+            onChange={(val) => setFormData({ ...formData, furnishing: val })}
+            placeholder="Search / Select Furnishing..."
+            options={furnishingSelectOptions}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Bedrooms / BHK
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={formData.bedrooms}
+            onChange={(e) =>
+              setFormData({
+                ...formData,
+                bedrooms: Number(e.target.value),
+              })
+            }
+            className={`w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 ${focusRingClass} bg-white`}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Bathrooms
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={formData.bathrooms}
+            onChange={(e) =>
+              setFormData({
+                ...formData,
+                bathrooms: Number(e.target.value),
+              })
+            }
+            className={`w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 ${focusRingClass} bg-white`}
+          />
+        </div>
+
+        <div className="col-span-3">
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            Property Amenities (Master Settings)
+          </label>
+          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
+            {renderAmenitiesChips(activeChipClass)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     try {
       setIsUploading(true);
+      setImageUploadProgress(0);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const bodyData = new FormData();
-        bodyData.append("file", file);
-
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: bodyData,
+        const uploaded = await uploadFileWithProgress(file, (pct) => {
+          const overall = Math.round(((i + pct / 100) / files.length) * 100);
+          setImageUploadProgress(overall);
         });
-
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to upload image");
-        if (json.data?.fileUrl) {
-          setUploadedImages((prev) => [...prev, json.data.fileUrl]);
+        if (uploaded.fileUrl) {
+          setUploadedImages((prev) => [...prev, uploaded.fileUrl]);
         }
       }
+      setImageUploadProgress(100);
       toast.success("Image(s) uploaded successfully");
     } catch (err: any) {
       toast.error(err.message || "Failed to upload image");
     } finally {
       setIsUploading(false);
+      setTimeout(() => setImageUploadProgress(null), 600);
       e.target.value = "";
     }
   };
@@ -460,19 +610,14 @@ export function PropertiesClient({
 
     try {
       setIsUploadingFloorPlan(true);
+      setFloorPlanUploadProgress(0);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const bodyData = new FormData();
-        bodyData.append("file", file);
-
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: bodyData,
+        const uploaded = await uploadFileWithProgress(file, (pct) => {
+          const overall = Math.round(((i + pct / 100) / files.length) * 100);
+          setFloorPlanUploadProgress(overall);
         });
-
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to upload floor map");
-        if (json.data?.fileUrl) {
+        if (uploaded.fileUrl) {
           const currentCount = floorPlans.length + i + 1;
           const floorLabel =
             currentCount === 1
@@ -488,17 +633,42 @@ export function PropertiesClient({
             {
               floorName: floorLabel,
               floorNumber: currentCount,
-              planImageUrl: json.data.fileUrl,
+              planImageUrl: uploaded.fileUrl,
               hotspots: [],
             },
           ]);
         }
       }
+      setFloorPlanUploadProgress(100);
       toast.success("Floor map uploaded successfully!");
     } catch (err: any) {
-      toast.error(err.message || "Failed to upload floor plan");
+      toast.error(err.message || "Failed to upload floor map");
     } finally {
       setIsUploadingFloorPlan(false);
+      setTimeout(() => setFloorPlanUploadProgress(null), 600);
+      e.target.value = "";
+    }
+  };
+
+  const handleBrochureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setIsUploadingBrochure(true);
+      setBrochureUploadProgress(0);
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setBrochureUploadProgress(pct);
+      });
+      setBrochureUrl(uploaded.fileUrl);
+      setBrochureMimeType(uploaded.mimeType || file.type || "");
+      setBrochureUploadProgress(100);
+      toast.success("Brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload brochure");
+    } finally {
+      setIsUploadingBrochure(false);
+      setTimeout(() => setBrochureUploadProgress(null), 600);
       e.target.value = "";
     }
   };
@@ -534,7 +704,8 @@ export function PropertiesClient({
     newTrans?: string,
     newStatus?: string,
     startDate?: string | null,
-    endDate?: string | null
+    endDate?: string | null,
+    newDeleted?: boolean
   ) => {
     const s = newSearch !== undefined ? newSearch : search;
     const c = newCat !== undefined ? newCat : categoryFilter;
@@ -563,11 +734,35 @@ export function PropertiesClient({
       else params.delete("endDate");
     }
 
+    if (newDeleted !== undefined) {
+      if (newDeleted) params.set("deleted", "true");
+      else params.delete("deleted");
+    }
+
     params.set("page", "1");
 
     startTransition(() => {
       router.push(`/properties?${params.toString()}`);
     });
+  };
+
+  const handleRestoreProperty = async (p: SsrPropertyItem) => {
+    setRestoringId(p._id);
+    try {
+      const res = await fetch(`/api/properties/${p._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore property");
+      }
+      toast.success("Property restored successfully");
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring property");
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   const handleOpenDetail = async (p: SsrPropertyItem) => {
@@ -612,9 +807,19 @@ export function PropertiesClient({
             googleMapsEmbedUrl: formData.googleMapsEmbedUrl?.trim() || "",
           },
           pricing: {
-            price:
+            pricingMode:
               formData.transactionType === "Sale"
+                ? formData.pricingMode
+                : "overall",
+            price:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "overall"
                 ? Number(formData.price)
+                : undefined,
+            pricePerUnitArea:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "per_sqft"
+                ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
               formData.transactionType !== "Sale"
@@ -625,16 +830,24 @@ export function PropertiesClient({
             carpetArea: Number(formData.carpetArea),
             areaUnit: formData.areaUnit,
           },
-          residentialSpecs: {
-            bedrooms: Number(formData.bedrooms),
-            bathrooms: Number(formData.bathrooms),
-            furnishing: formData.furnishing,
-          },
-          amenities: formData.amenities,
+          ...(hideResidentialSpecs
+            ? { amenities: [] }
+            : {
+                residentialSpecs: {
+                  bedrooms: Number(formData.bedrooms),
+                  bathrooms: Number(formData.bathrooms),
+                  furnishing: formData.furnishing,
+                },
+                amenities: formData.amenities,
+              }),
           media: {
             featuredImage: uploadedImages[0] || "",
             images: uploadedImages,
             floorPlanMaps: floorPlans,
+            brochureUrl: brochureUrl || "",
+            brochureMimeType: brochureMimeType || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
           publishing: {
             publishOnWebsite: formData.publishOnWebsite,
@@ -643,12 +856,17 @@ export function PropertiesClient({
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Failed to create property");
 
       toast.success(`Property ${json.data.propertyId} listed successfully`);
       setIsCreateModalOpen(false);
       setUploadedImages([]);
       setFloorPlans([]);
+      setBrochureUrl("");
+      setBrochureMimeType("");
       startTransition(() => {
         router.refresh();
       });
@@ -659,38 +877,77 @@ export function PropertiesClient({
     }
   };
 
-  const handleOpenEdit = (p: SsrPropertyItem) => {
+  const handleOpenEdit = async (p: SsrPropertyItem) => {
+    activeEditPropertyIdRef.current = p._id;
     setEditingPropertyId(p._id);
-    const ownerName = p.owner?.name ? `${p.owner.name} (${p.owner?.mobile || ""})` : "";
-    setSelectedOwnerLabel(ownerName);
-    setFormData({
-      title: p.title || "",
-      propertyCategory: p.propertyCategory || "Residential",
-      propertyType: p.propertyType || "apartment",
-      transactionType: p.transactionType || "Sale",
-      status: p.status || "Available",
-      ownerId: p.owner?._id || "",
-      city: p.location?.city || "Bengaluru",
-      address: p.location?.address || "",
-      googleMapsEmbedUrl: p.location?.googleMapsEmbedUrl || "",
-      price: p.pricing?.price || 0,
-      monthlyRent: p.pricing?.monthlyRent || 0,
-      carpetArea: p.areaDetails?.carpetArea || 0,
-      areaUnit: p.areaDetails?.areaUnit || "Sq. Ft.",
-      bedrooms: p.bedrooms || 3,
-      bathrooms: p.bathrooms || 2,
-      furnishing: p.furnishing || "Unfurnished",
-      amenities: Array.isArray(p.amenities) ? p.amenities : [],
-      publishOnWebsite: Boolean(p.publishing?.publishOnWebsite),
-    });
+
+    const initialState = extractPropertyFormState(p, furnishingSelectOptions);
+    setSelectedOwnerLabel(initialState.selectedOwnerLabel);
+    setFormData(initialState.formData);
     setUploadedImages([]);
-    const existingImgs = Array.isArray(p.media?.images) ? p.media.images : [];
-    setExistingImages(existingImgs);
-    setFloorPlans(
-      Array.isArray(p.media?.floorPlanMaps) ? p.media.floorPlanMaps : [],
-    );
-    refreshMasterOptions();
+    setExistingImages(initialState.existingImages);
+    setFloorPlans(initialState.floorPlans);
+    setBrochureUrl(initialState.brochureUrl);
+    setBrochureMimeType(initialState.brochureMimeType);
     setIsEditModalOpen(true);
+
+    setIsLoadingEditData(true);
+    try {
+      const [latestRes, refreshedMasters] = await Promise.all([
+        fetch(`/api/properties/${p._id}`, { cache: "no-store" }),
+        refreshMasterOptions(),
+      ]);
+
+      if (!latestRes.ok) return;
+      const json = await latestRes.json();
+      if (
+        activeEditPropertyIdRef.current !== p._id ||
+        !json?.data
+      ) {
+        return;
+      }
+
+      const activeFurnishingOpts = refreshedMasters
+        .filter((o) => o.category === "furnishing_options" && o.isActive)
+        .map((o) => ({ value: o.label, label: o.label }));
+      const resolvedFurnishingOpts =
+        activeFurnishingOpts.length > 0
+          ? activeFurnishingOpts
+          : furnishingSelectOptions;
+
+      const freshState = extractPropertyFormState(
+        json.data,
+        resolvedFurnishingOpts,
+      );
+      freshState.formData.propertyType = resolveMatchingSelectValue(
+        freshState.formData.propertyType,
+        propertyTypeSelectOptions,
+        freshState.formData.propertyType,
+      );
+      freshState.formData.transactionType = resolveMatchingSelectValue(
+        freshState.formData.transactionType,
+        transactionTypeSelectOptions,
+        freshState.formData.transactionType,
+      );
+      freshState.formData.status = resolveMatchingSelectValue(
+        freshState.formData.status,
+        propertyStatusSelectOptions,
+        freshState.formData.status,
+      );
+
+      setSelectedOwnerLabel(freshState.selectedOwnerLabel);
+      setFormData(freshState.formData);
+      setExistingImages(freshState.existingImages);
+      setFloorPlans(freshState.floorPlans);
+      setBrochureUrl(freshState.brochureUrl);
+      setBrochureMimeType(freshState.brochureMimeType);
+    } catch (err) {
+      console.error("Failed to fetch latest property for edit:", err);
+    } finally {
+      if (activeEditPropertyIdRef.current === p._id) {
+        setIsLoadingEditData(false);
+      }
+    }
   };
 
   const handleUpdateProperty = async (e: React.FormEvent) => {
@@ -716,9 +973,19 @@ export function PropertiesClient({
             googleMapsEmbedUrl: formData.googleMapsEmbedUrl?.trim() || "",
           },
           pricing: {
-            price:
+            pricingMode:
               formData.transactionType === "Sale"
+                ? formData.pricingMode
+                : "overall",
+            price:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "overall"
                 ? Number(formData.price)
+                : undefined,
+            pricePerUnitArea:
+              formData.transactionType === "Sale" &&
+              formData.pricingMode === "per_sqft"
+                ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
               formData.transactionType !== "Sale"
@@ -729,16 +996,24 @@ export function PropertiesClient({
             carpetArea: Number(formData.carpetArea),
             areaUnit: formData.areaUnit,
           },
-          residentialSpecs: {
-            bedrooms: Number(formData.bedrooms),
-            bathrooms: Number(formData.bathrooms),
-            furnishing: formData.furnishing,
-          },
-          amenities: formData.amenities,
+          ...(hideResidentialSpecs
+            ? { amenities: [] }
+            : {
+                residentialSpecs: {
+                  bedrooms: Number(formData.bedrooms),
+                  bathrooms: Number(formData.bathrooms),
+                  furnishing: formData.furnishing,
+                },
+                amenities: formData.amenities,
+              }),
           media: {
             featuredImage: allImages[0] || "",
             images: allImages,
             floorPlanMaps: floorPlans,
+            brochureUrl: brochureUrl || "",
+            brochureMimeType: brochureMimeType || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
           publishing: {
             publishOnWebsite: formData.publishOnWebsite,
@@ -750,11 +1025,14 @@ export function PropertiesClient({
       if (!res.ok) throw new Error(json.error || "Failed to update property");
 
       toast.success("Property updated successfully");
+      activeEditPropertyIdRef.current = null;
       setIsEditModalOpen(false);
       setEditingPropertyId(null);
       setUploadedImages([]);
       setExistingImages([]);
       setFloorPlans([]);
+      setBrochureUrl("");
+      setBrochureMimeType("");
       startTransition(() => {
         router.refresh();
       });
@@ -815,6 +1093,67 @@ export function PropertiesClient({
     }
   };
 
+  const handleExportReport = async (format: ExportReportFormat) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const exportRows: ExportableProperty[] =
+        pagination.total <= initialProperties.length &&
+        initialProperties.length > 0
+          ? initialProperties
+          : await fetchAllPaginatedExportItems<ExportableProperty>(
+              async (pageNum, pageLimit) => {
+                const params = new URLSearchParams(searchParams.toString());
+                params.set("page", String(pageNum));
+                params.set("limit", String(pageLimit));
+                const res = await fetch(`/api/properties?${params.toString()}`);
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                  throw new Error(
+                    json.error || "Failed to load properties for export",
+                  );
+                }
+                const meta = json.meta || json.pagination || {};
+                return {
+                  items: json.data || [],
+                  totalPages: meta.totalPages || 1,
+                };
+              },
+            );
+
+      if (exportRows.length === 0) {
+        toast.error("No properties match the current filters to export");
+        return;
+      }
+
+      const activeFilters = [
+        categoryFilter !== "ALL" ? `Category: ${categoryFilter}` : "",
+        transTypeFilter !== "ALL" ? `Transaction: ${transTypeFilter}` : "",
+        statusFilter !== "ALL" ? `Status: ${statusFilter}` : "",
+        search.trim() ? `Search: "${search.trim()}"` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      exportPropertiesReport(format, exportRows, {
+        generatedBy: currentUser?.name || "System",
+        filterSummary: activeFilters || "All Properties",
+      });
+
+      const label =
+        format === "csv" ? "CSV" : format === "excel" ? "Excel" : "PDF";
+      toast.success(
+        `Exported ${exportRows.length} propert(ies) to ${label} successfully!`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to export properties",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -830,18 +1169,52 @@ export function PropertiesClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedOwnerLabel("");
-            refreshMasterOptions();
-            setIsCreateModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-        >
-          <Plus className="size-4" />
-          Add Property Listing
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() =>
+              handleFilterChange(
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                !showTrash
+              )
+            }
+            className="h-9 px-3 text-xs"
+          />
+
+          {canExportProperty && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
+
+          {canCreateProperty && !showTrash && (
+            <button
+              type="button"
+              onClick={() => {
+                activeEditPropertyIdRef.current = null;
+                setEditingPropertyId(null);
+                setSelectedOwnerLabel("");
+                setFormData(DEFAULT_PROPERTY_FORM_DATA);
+                setUploadedImages([]);
+                setExistingImages([]);
+                setFloorPlans([]);
+                refreshMasterOptions();
+                setIsCreateModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Add Property Listing
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -1100,38 +1473,61 @@ export function PropertiesClient({
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={togglingPublishPropertyId === p._id}
-                          onClick={() => handleTogglePublish(p)}
-                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                            p.publishing?.publishOnWebsite
-                              ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
-                              : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
-                          }`}
-                          title={
-                            p.publishing?.publishOnWebsite
-                              ? "Click to take offline"
-                              : "Click to publish on website"
-                          }
-                        >
-                          {togglingPublishPropertyId === p._id ? (
-                            <Loader2 className="size-3 animate-spin text-current" />
-                          ) : (
+                        {canPublishProperty ? (
+                          <button
+                            type="button"
+                            disabled={togglingPublishPropertyId === p._id}
+                            onClick={() => handleTogglePublish(p)}
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                              p.publishing?.publishOnWebsite
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
+                                : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
+                            }`}
+                            title={
+                              p.publishing?.publishOnWebsite
+                                ? "Click to take offline"
+                                : "Click to publish on website"
+                            }
+                          >
+                            {togglingPublishPropertyId === p._id ? (
+                              <Loader2 className="size-3 animate-spin text-current" />
+                            ) : (
+                              <Globe
+                                className={`size-3 ${p.publishing?.publishOnWebsite ? "text-emerald-600" : "text-slate-400"}`}
+                              />
+                            )}
+                            {togglingPublishPropertyId === p._id
+                              ? "Updating..."
+                              : p.publishing?.publishOnWebsite
+                                ? "Live (Publish)"
+                                : "Offline"}
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                              p.publishing?.publishOnWebsite
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-300"
+                                : "text-slate-500 bg-slate-50 border-slate-200"
+                            }`}
+                          >
                             <Globe
                               className={`size-3 ${p.publishing?.publishOnWebsite ? "text-emerald-600" : "text-slate-400"}`}
                             />
-                          )}
-                          {togglingPublishPropertyId === p._id
-                            ? "Updating..."
-                            : p.publishing?.publishOnWebsite
-                              ? "Live (Publish)"
-                              : "Offline"}
-                        </button>
+                            {p.publishing?.publishOnWebsite ? "Live (Publish)" : "Offline"}
+                          </span>
+                        )}
 
                         {p.publishing?.publishOnWebsite && (
                           <a
-                            href={`/portal-properties/${p.publishing.slug || p.propertyId.toLowerCase()}${currentUser?.agencySlug ? `?agency=${currentUser.agencySlug}` : ""}`}
+                            href={`/portal-properties/${p.publishing.slug || p.propertyId.toLowerCase()}${
+                              p.agencySlug || currentUser?.agencySlug || currentUser?.username
+                                ? `?agency=${p.agencySlug || currentUser?.agencySlug || currentUser?.username}`
+                                : p.adminId
+                                  ? `?adminId=${p.adminId}`
+                                  : currentUser?._id
+                                    ? `?adminId=${currentUser._id}`
+                                    : ""
+                            }`}
                             target="_blank"
                             rel="noreferrer"
                             className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
@@ -1171,15 +1567,50 @@ export function PropertiesClient({
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenStatusModal(p)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer"
-                          title="Change Property Status & Allocate Client"
-                        >
-                          <FolderLock className="size-3.5 text-emerald-600" />
-                          <span>Status / Allocate</span>
-                        </button>
+                        {showTrash ? (
+                          (canCreateProperty || canDeleteProperty) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreProperty(p)}
+                              disabled={restoringId === p._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                              title="Restore deleted property"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>{restoringId === p._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : (
+                        <>
+                        {canEditProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStatusModal(p)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer"
+                            title="Change Property Status & Allocate Client"
+                          >
+                            <FolderLock className="size-3.5 text-emerald-600" />
+                            <span>Status / Allocate</span>
+                          </button>
+                        )}
+                        {p.media?.brochureUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBrochurePreviewModal({
+                                title: p.title,
+                                url: p.media!.brochureUrl!,
+                                mimeType: p.media?.brochureMimeType,
+                              })
+                            }
+                            className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded transition cursor-pointer"
+                            title="View Property Brochure (Image / PDF)"
+                          >
+                            <FileText className="size-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenDetail(p)}
@@ -1188,22 +1619,28 @@ export function PropertiesClient({
                         >
                           <Eye className="size-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(p)}
-                          className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
-                          title="Edit Property Specs & Price"
-                        >
-                          <Edit className="size-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProperty(p)}
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
-                          title="Delete Property"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
+                        {canEditProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(p)}
+                            className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
+                            title="Edit Property Specs & Price"
+                          >
+                            <Edit className="size-4" />
+                          </button>
+                        )}
+                        {canDeleteProperty && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProperty(p)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
+                            title="Delete Property"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        )}
+                        </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1618,7 +2055,9 @@ export function PropertiesClient({
                   ) : null}
 
                   {/* Amenities Tags */}
-                  {selectedProperty.amenities && selectedProperty.amenities.length > 0 && (
+                  {!shouldHideResidentialSpecsSection(selectedProperty.propertyType) &&
+                    selectedProperty.amenities &&
+                    selectedProperty.amenities.length > 0 && (
                     <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-1.5">
                       <span className="font-bold text-slate-800 text-xs block">
                         Features & Amenities:
@@ -1663,7 +2102,15 @@ export function PropertiesClient({
                     <div className="flex items-center gap-2">
                       {selectedProperty.publishing?.publishOnWebsite && (
                         <a
-                          href={`/portal-properties/${selectedProperty.publishing.seo?.slug || selectedProperty.propertyId.toLowerCase()}${currentUser?.agencySlug ? `?agency=${currentUser.agencySlug}` : ""}`}
+                          href={`/portal-properties/${selectedProperty.publishing.seo?.slug || selectedProperty.propertyId.toLowerCase()}${
+                            currentUser?.agencySlug || currentUser?.username
+                              ? `?agency=${currentUser?.agencySlug || currentUser?.username}`
+                              : selectedProperty.adminId
+                                ? `?adminId=${selectedProperty.adminId}`
+                                : currentUser?._id
+                                  ? `?adminId=${currentUser._id}`
+                                  : ""
+                          }`}
                           target="_blank"
                           rel="noreferrer"
                           className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 flex items-center gap-1 transition"
@@ -1727,15 +2174,24 @@ export function PropertiesClient({
                   <input
                     type="file"
                     multiple
-                    accept="image/png,image/jpeg,image/webp,image/jpg"
+                    accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={handleImageUpload}
                     disabled={isUploading}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                   />
-                  {isUploading && (
-                    <p className="text-[11px] text-blue-600 mt-0.5">
-                      Uploading image(s)...
-                    </p>
+                  {imageUploadProgress !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                        <span>Uploading image(s)...</span>
+                        <span>{imageUploadProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 transition-all duration-150"
+                          style={{ width: `${imageUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
                   {/* Uploaded Images List in Create Modal */}
                   {uploadedImages.length > 0 && (
@@ -1750,6 +2206,10 @@ export function PropertiesClient({
                             src={imgUrl}
                             alt={`Upload ${idx + 1}`}
                             className="size-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                            }}
                           />
                           <button
                             type="button"
@@ -1763,6 +2223,85 @@ export function PropertiesClient({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Brochure Upload Section (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Property Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{brochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={handleBrochureUpload}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {brochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(brochureUrl, brochureMimeType) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.title || "Property",
+                            url: brochureUrl,
+                            mimeType: brochureMimeType,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrochureUrl("");
+                          setBrochureMimeType("");
+                        }}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Floor Plans & Multi-floor Map Upload Section */}
@@ -1791,10 +2330,19 @@ export function PropertiesClient({
                   </label>
                 </div>
 
-                {isUploadingFloorPlan && (
-                  <p className="text-xs text-blue-600 animate-pulse">
-                    Uploading floor blueprint map...
-                  </p>
+                {floorPlanUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading floor blueprint map...</span>
+                      <span>{floorPlanUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${floorPlanUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {floorPlans.length === 0 ? (
@@ -1816,6 +2364,10 @@ export function PropertiesClient({
                               src={fp.planImageUrl}
                               alt={fp.floorName}
                               className="size-full object-contain"
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Cpolygon points='12 2 2 7 12 12 22 7 12 2'/%3E%3Cpolyline points='2 17 12 22 22 17'/%3E%3C/svg%3E";
+                              }}
                             />
                           </div>
                           <div>
@@ -1882,12 +2434,37 @@ export function PropertiesClient({
                   <SearchSelect
                     value={formData.propertyType}
                     onChange={(val) =>
-                      setFormData({ ...formData, propertyType: val })
+                      setFormData({
+                        ...formData,
+                        propertyType: val,
+                        propertyCategory: inferPropertyCategory(val),
+                      })
                     }
                     placeholder="Search / Select Property Type..."
                     options={propertyTypeSelectOptions}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Property Category *
+                </label>
+                <select
+                  value={formData.propertyCategory}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      propertyCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="Residential">Residential</option>
+                  <option value="Commercial">Commercial</option>
+                  <option value="Land">Land</option>
+                  <option value="Special Investment">Special Investment</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -1935,24 +2512,83 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {formData.transactionType === "Sale" && (
+                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Price Valuation Mode
+                  </span>
+                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "overall" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "overall"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Overall Value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "per_sqft" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "per_sqft"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Per Sq. Ft.
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 {formData.transactionType === "Sale" ? (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Sale Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.price}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          price: Number(e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
+                  formData.pricingMode === "per_sqft" ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Rate per Sq. Ft. (₹ / sq.ft) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 100"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sale Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.price > 0 ? formData.price : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            price: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 9500000"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  )
                 ) : (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1960,13 +2596,15 @@ export function PropertiesClient({
                     </label>
                     <input
                       type="number"
-                      value={formData.monthlyRent}
+                      min={0}
+                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
-                          monthlyRent: Number(e.target.value),
+                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
                         })
                       }
+                      placeholder="e.g. 25000"
                       className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
@@ -1974,21 +2612,44 @@ export function PropertiesClient({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
+                    {formData.transactionType === "Sale" &&
+                    formData.pricingMode === "per_sqft"
+                      ? "Total Area (Sq. Ft.)"
+                      : "Carpet Area (Sq. Ft.)"}
                   </label>
                   <input
                     type="number"
-                    value={formData.carpetArea}
+                    min={0}
+                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        carpetArea: Number(e.target.value),
+                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
                       })
                     }
+                    placeholder="e.g. 1250"
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
+
+              {formData.transactionType === "Sale" &&
+                formData.pricingMode === "per_sqft" && (
+                  <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                    <span>
+                      Website Price Display:{" "}
+                      <strong>
+                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                      </strong>
+                    </span>
+                    <span>
+                      Total Area:{" "}
+                      <strong>
+                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                      </strong>
+                    </span>
+                  </div>
+                )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2053,130 +2714,16 @@ export function PropertiesClient({
                 )}
               </div>
 
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="blue"
+              />
+
               {/* Furnishing, Bedrooms, Bathrooms & Amenities from Master Settings */}
-              <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Furnishing (Master Settings)
-                  </label>
-                  <SearchSelect
-                    value={formData.furnishing}
-                    onChange={(val) =>
-                      setFormData({ ...formData, furnishing: val })
-                    }
-                    placeholder="Search / Select Furnishing..."
-                    options={furnishingSelectOptions}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Bedrooms / BHK
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.bedrooms}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        bedrooms: Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Bathrooms
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.bathrooms}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        bathrooms: Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                  />
-                </div>
-
-                <div className="col-span-3">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Property Amenities (Master Settings)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
-                    {amenitiesOptions.length > 0
-                      ? amenitiesOptions.map((opt) => {
-                          const isChecked = formData.amenities.includes(
-                            opt.label,
-                          );
-                          return (
-                            <button
-                              key={opt._id}
-                              type="button"
-                              onClick={() => {
-                                const updated = isChecked
-                                  ? formData.amenities.filter(
-                                      (a) => a !== opt.label,
-                                    )
-                                  : [...formData.amenities, opt.label];
-                                setFormData({
-                                  ...formData,
-                                  amenities: updated,
-                                });
-                              }}
-                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
-                                isChecked
-                                  ? "bg-blue-600 text-white border-blue-600"
-                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {isChecked ? "✓ " : "+ "}
-                              {opt.label}
-                            </button>
-                          );
-                        })
-                      : [
-                          "Gym",
-                          "Swimming Pool",
-                          "Clubhouse",
-                          "24/7 Security",
-                          "Power Backup",
-                          "Covered Parking",
-                        ].map((am) => {
-                          const isChecked = formData.amenities.includes(am);
-                          return (
-                            <button
-                              key={am}
-                              type="button"
-                              onClick={() => {
-                                const updated = isChecked
-                                  ? formData.amenities.filter((a) => a !== am)
-                                  : [...formData.amenities, am];
-                                setFormData({
-                                  ...formData,
-                                  amenities: updated,
-                                });
-                              }}
-                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
-                                isChecked
-                                  ? "bg-blue-600 text-white border-blue-600"
-                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {isChecked ? "✓ " : "+ "}
-                              {am}
-                            </button>
-                          );
-                        })}
-                  </div>
-                </div>
-              </div>
+              {!hideResidentialSpecs && renderResidentialSpecsSection("blue")}
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
@@ -2207,10 +2754,18 @@ export function PropertiesClient({
               <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
                 <Edit className="size-4 text-indigo-600" />
                 Edit Property Details
+                {(isLoadingEditData || isMastersLoading) && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 ml-1">
+                    <Loader2 className="size-3 animate-spin" />
+                    Syncing latest...
+                  </span>
+                )}
               </h3>
               <button
                 type="button"
                 onClick={() => {
+                  activeEditPropertyIdRef.current = null;
+                  setIsLoadingEditData(false);
                   setIsEditModalOpen(false);
                   setEditingPropertyId(null);
                 }}
@@ -2247,15 +2802,24 @@ export function PropertiesClient({
                   <input
                     type="file"
                     multiple
-                    accept="image/png,image/jpeg,image/webp,image/jpg"
+                    accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={handleImageUpload}
                     disabled={isUploading}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
                   />
-                  {isUploading && (
-                    <p className="text-[11px] text-indigo-600 mt-0.5">
-                      Uploading image(s)...
-                    </p>
+                  {imageUploadProgress !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-700">
+                        <span>Uploading image(s)...</span>
+                        <span>{imageUploadProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-indigo-600 transition-all duration-150"
+                          style={{ width: `${imageUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
                   {/* Existing & Uploaded Images List in Edit Modal */}
                   {(existingImages.length > 0 || uploadedImages.length > 0) && (
@@ -2270,6 +2834,10 @@ export function PropertiesClient({
                             src={imgUrl}
                             alt={`Existing Photo ${idx + 1}`}
                             className="size-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                            }}
                           />
                           <button
                             type="button"
@@ -2293,6 +2861,10 @@ export function PropertiesClient({
                             src={imgUrl}
                             alt={`New Upload ${idx + 1}`}
                             className="size-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                            }}
                           />
                           <button
                             type="button"
@@ -2309,6 +2881,85 @@ export function PropertiesClient({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Brochure Upload Section (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Property Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{brochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={handleBrochureUpload}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {brochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(brochureUrl, brochureMimeType) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.title || "Property",
+                            url: brochureUrl,
+                            mimeType: brochureMimeType,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrochureUrl("");
+                          setBrochureMimeType("");
+                        }}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Floor Plans & Multi-floor Map Upload Section */}
@@ -2337,10 +2988,19 @@ export function PropertiesClient({
                   </label>
                 </div>
 
-                {isUploadingFloorPlan && (
-                  <p className="text-xs text-blue-600 animate-pulse">
-                    Uploading floor blueprint map...
-                  </p>
+                {floorPlanUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading floor blueprint map...</span>
+                      <span>{floorPlanUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${floorPlanUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {floorPlans.length === 0 ? (
@@ -2362,6 +3022,10 @@ export function PropertiesClient({
                               src={fp.planImageUrl}
                               alt={fp.floorName}
                               className="size-full object-contain"
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Cpolygon points='12 2 2 7 12 12 22 7 12 2'/%3E%3Cpolyline points='2 17 12 22 22 17'/%3E%3C/svg%3E";
+                              }}
                             />
                           </div>
                           <div>
@@ -2428,12 +3092,37 @@ export function PropertiesClient({
                   <SearchSelect
                     value={formData.propertyType}
                     onChange={(val) =>
-                      setFormData({ ...formData, propertyType: val })
+                      setFormData({
+                        ...formData,
+                        propertyType: val,
+                        propertyCategory: inferPropertyCategory(val),
+                      })
                     }
                     placeholder="Search / Select Property Type..."
                     options={propertyTypeSelectOptions}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Property Category *
+                </label>
+                <select
+                  value={formData.propertyCategory}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      propertyCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="Residential">Residential</option>
+                  <option value="Commercial">Commercial</option>
+                  <option value="Land">Land</option>
+                  <option value="Special Investment">Special Investment</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -2481,24 +3170,83 @@ export function PropertiesClient({
                 </div>
               </div>
 
+              {formData.transactionType === "Sale" && (
+                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Price Valuation Mode
+                  </span>
+                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "overall" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "overall"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Overall Value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, pricingMode: "per_sqft" })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                        formData.pricingMode === "per_sqft"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Per Sq. Ft.
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 {formData.transactionType === "Sale" ? (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Sale Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.price}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          price: Number(e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
+                  formData.pricingMode === "per_sqft" ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Rate per Sq. Ft. (₹ / sq.ft) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 100"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sale Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.price > 0 ? formData.price : ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            price: e.target.value === "" ? 0 : Number(e.target.value),
+                          })
+                        }
+                        placeholder="e.g. 9500000"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  )
                 ) : (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2506,13 +3254,15 @@ export function PropertiesClient({
                     </label>
                     <input
                       type="number"
-                      value={formData.monthlyRent}
+                      min={0}
+                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
-                          monthlyRent: Number(e.target.value),
+                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
                         })
                       }
+                      placeholder="e.g. 25000"
                       className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
@@ -2520,21 +3270,44 @@ export function PropertiesClient({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
+                    {formData.transactionType === "Sale" &&
+                    formData.pricingMode === "per_sqft"
+                      ? "Total Area (Sq. Ft.)"
+                      : "Carpet Area (Sq. Ft.)"}
                   </label>
                   <input
                     type="number"
-                    value={formData.carpetArea}
+                    min={0}
+                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        carpetArea: Number(e.target.value),
+                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
                       })
                     }
+                    placeholder="e.g. 1250"
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
+
+              {formData.transactionType === "Sale" &&
+                formData.pricingMode === "per_sqft" && (
+                  <div className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                    <span>
+                      Website Price Display:{" "}
+                      <strong>
+                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                      </strong>
+                    </span>
+                    <span>
+                      Total Area:{" "}
+                      <strong>
+                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                      </strong>
+                    </span>
+                  </div>
+                )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2598,135 +3371,23 @@ export function PropertiesClient({
                 )}
               </div>
 
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="indigo"
+              />
+
               {/* Furnishing, Bedrooms, Bathrooms & Amenities in Edit Modal */}
-              <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Furnishing (Master Settings)
-                  </label>
-                  <SearchSelect
-                    value={formData.furnishing}
-                    onChange={(val) =>
-                      setFormData({ ...formData, furnishing: val })
-                    }
-                    placeholder="Search / Select Furnishing..."
-                    options={furnishingSelectOptions}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Bedrooms / BHK
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.bedrooms}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        bedrooms: Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Bathrooms
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.bathrooms}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        bathrooms: Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-                  />
-                </div>
-
-                <div className="col-span-3">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Property Amenities (Master Settings)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
-                    {amenitiesOptions.length > 0
-                      ? amenitiesOptions.map((opt) => {
-                          const isChecked = formData.amenities.includes(
-                            opt.label,
-                          );
-                          return (
-                            <button
-                              key={opt._id}
-                              type="button"
-                              onClick={() => {
-                                const updated = isChecked
-                                  ? formData.amenities.filter(
-                                      (a) => a !== opt.label,
-                                    )
-                                  : [...formData.amenities, opt.label];
-                                setFormData({
-                                  ...formData,
-                                  amenities: updated,
-                                });
-                              }}
-                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
-                                isChecked
-                                  ? "bg-indigo-600 text-white border-indigo-600"
-                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {isChecked ? "✓ " : "+ "}
-                              {opt.label}
-                            </button>
-                          );
-                        })
-                      : [
-                          "Gym",
-                          "Swimming Pool",
-                          "Clubhouse",
-                          "24/7 Security",
-                          "Power Backup",
-                          "Covered Parking",
-                        ].map((am) => {
-                          const isChecked = formData.amenities.includes(am);
-                          return (
-                            <button
-                              key={am}
-                              type="button"
-                              onClick={() => {
-                                const updated = isChecked
-                                  ? formData.amenities.filter((a) => a !== am)
-                                  : [...formData.amenities, am];
-                                setFormData({
-                                  ...formData,
-                                  amenities: updated,
-                                });
-                              }}
-                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
-                                isChecked
-                                  ? "bg-indigo-600 text-white border-indigo-600"
-                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {isChecked ? "✓ " : "+ "}
-                              {am}
-                            </button>
-                          );
-                        })}
-                  </div>
-                </div>
-              </div>
+              {!hideResidentialSpecs && renderResidentialSpecsSection("indigo")}
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => {
+                    activeEditPropertyIdRef.current = null;
+                    setIsLoadingEditData(false);
                     setIsEditModalOpen(false);
                     setEditingPropertyId(null);
                   }}
@@ -3142,6 +3803,23 @@ export function PropertiesClient({
           </div>
         </div>
       )}
+
+      {brochurePreviewModal && (
+        <BrochurePreviewModal
+          isOpen={Boolean(brochurePreviewModal)}
+          onClose={() => setBrochurePreviewModal(null)}
+          title={brochurePreviewModal.title}
+          brochureUrl={brochurePreviewModal.url}
+          mimeType={brochurePreviewModal.mimeType}
+        />
+      )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

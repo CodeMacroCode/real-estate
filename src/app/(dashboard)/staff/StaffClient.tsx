@@ -25,14 +25,18 @@ import {
   CheckCircle,
   Eye,
   EyeOff,
+  Copy,
+  Check,
   Lock,
   ChevronDown,
+  RotateCcw,
+  Trash2,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
 import {
   StatusBadge,
   LoginStatusBadge,
-  RoleBadge,
 } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { Alert } from "@/components/ui/Alert";
@@ -44,6 +48,9 @@ import {
 } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -73,6 +80,11 @@ export function StaffClient({
   currentUserRoleSlug: initialRoleSlug = "",
   currentUserAllowedSubRoles: initialAllowedSubRoles = [],
 }: StaffClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "staff_users", "create");
+  const canEdit = hasPermission(role, "staff_users", "edit");
+  const canDelete = hasPermission(role, "staff_users", "delete");
+
   const [users, setUsers] = useState<SafeUser[]>(initialStaff);
   const [roles, setRoles] = useState<IRole[]>(initialRoles);
   const [admins, setAdmins] = useState<SafeUser[]>(initialAdmins);
@@ -88,6 +100,8 @@ export function StaffClient({
   const [totalCount, setTotalCount] = useState(initialTotalCount);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -101,8 +115,36 @@ export function StaffClient({
     string[]
   >(initialAllowedSubRoles);
   const [showPassword, setShowPassword] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<
+    Record<string, boolean>
+  >({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusPassword, setStatusPassword] = useState("");
   const [showStatusPassword, setShowStatusPassword] = useState(false);
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsAddModalOpen(false);
+    setSuccessMsg("Staff member restored successfully!");
+    await fetchStaffList();
+  });
+
+  const togglePasswordVisibility = (userId: string) => {
+    setVisiblePasswords((prev) => ({
+      ...prev,
+      [userId]: !prev[userId],
+    }));
+  };
+
+  const handleCopyPassword = (userId: string, password: string) => {
+    navigator.clipboard.writeText(password);
+    setCopiedId(userId);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   // Form State
   // Strictly requested fields:
@@ -153,6 +195,7 @@ export function StaffClient({
       if (searchTerm) params.append("search", searchTerm);
       if (statusFilter) params.append("status", statusFilter);
       if (selectedAdminId) params.append("parentAdminId", selectedAdminId);
+      if (showTrash) params.append("deleted", "true");
 
       const res = await fetch(`/api/staff?${params.toString()}`);
       const data = await res.json();
@@ -169,7 +212,24 @@ export function StaffClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, searchTerm, statusFilter, selectedAdminId]);
+  }, [page, limit, searchTerm, statusFilter, selectedAdminId, showTrash]);
+
+  const handleRestoreStaff = async (userId: string) => {
+    setRestoringId(userId);
+    try {
+      const res = await fetch(`/api/staff/${userId}/restore`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to restore staff member");
+      }
+      setSuccessMsg("Staff member restored successfully");
+      await fetchStaffList();
+    } catch (err: any) {
+      setError(err.message || "Error restoring staff member");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const fetchRoles = useCallback(async () => {
     try {
@@ -192,6 +252,7 @@ export function StaffClient({
     searchTerm: "",
     statusFilter: "",
     selectedAdminId: "",
+    showTrash: false,
   });
 
   useEffect(() => {
@@ -200,13 +261,14 @@ export function StaffClient({
       prev.page === page &&
       prev.searchTerm === searchTerm &&
       prev.statusFilter === statusFilter &&
-      prev.selectedAdminId === selectedAdminId
+      prev.selectedAdminId === selectedAdminId &&
+      prev.showTrash === showTrash
     ) {
       return;
     }
-    prevFilterRef.current = { page, searchTerm, statusFilter, selectedAdminId };
+    prevFilterRef.current = { page, searchTerm, statusFilter, selectedAdminId, showTrash };
     fetchStaffList();
-  }, [page, searchTerm, statusFilter, selectedAdminId, fetchStaffList]);
+  }, [page, searchTerm, statusFilter, selectedAdminId, showTrash, fetchStaffList]);
 
   // Compute available subroles dynamically based on selected admin (for SuperAdmin) or current admin (for Admin)
   const availableSubRoles = useMemo(() => {
@@ -229,7 +291,7 @@ export function StaffClient({
     currentUserAllowedSubRoles,
   ]);
 
-  // When available subroles change, keep roleId valid
+  // When available subroles change or modal opens, keep roleId valid
   useEffect(() => {
     if (availableSubRoles.length > 0) {
       setFormData((prev) => {
@@ -244,14 +306,30 @@ export function StaffClient({
     } else {
       setFormData((prev) => (prev.roleId ? { ...prev, roleId: "" } : prev));
     }
-  }, [availableSubRoles]);
+  }, [availableSubRoles, isAddModalOpen]);
 
   const handleOpenAddModal = () => {
     const defaultAdminId = admins[0]?._id || selectedAdminId || "";
+    let initialRoleId = "";
+    if (currentUserRoleSlug === "super_admin") {
+      const selectedAdmin = admins.find((a) => a._id === defaultAdminId);
+      const allowedSlugs = selectedAdmin?.allowedSubRoles || [];
+      const permitted = roles.filter((r) => allowedSlugs.includes(r.slug));
+      initialRoleId = permitted[0]?._id || "";
+    } else {
+      const permitted = roles.filter((r) =>
+        currentUserAllowedSubRoles.length > 0
+          ? currentUserAllowedSubRoles.includes(r.slug)
+          : false,
+      );
+      initialRoleId = permitted[0]?._id || "";
+    }
+
     setFormData({
       ...initialForm,
       parentAdminId:
         currentUserRoleSlug === "super_admin" ? defaultAdminId : "",
+      roleId: initialRoleId,
     });
     setError(null);
     setIsAddModalOpen(true);
@@ -317,6 +395,11 @@ export function StaffClient({
       });
       const data = await res.json();
 
+      if (checkSoftDeletedConflict(res.status, data)) {
+        setFormSubmitting(false);
+        return;
+      }
+
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to create staff member");
       }
@@ -371,6 +454,30 @@ export function StaffClient({
       setError(err.message || "Error updating staff member");
     } finally {
       setFormSubmitting(false);
+    }
+  };
+
+  const handleDeleteStaff = async (user: SafeUser) => {
+    if (
+      !confirm(
+        `Move staff member "${user.name}" to Trash? You can restore them later from Trash.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/staff/${user._id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete staff member");
+      }
+      setSuccessMsg(`Staff member "${user.name}" moved to Trash`);
+      await fetchStaffList();
+    } catch (err: any) {
+      setError(err.message || "Error deleting staff member");
     }
   };
 
@@ -500,18 +607,29 @@ export function StaffClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add New Staff</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+          />
+          {canCreate && !showTrash && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add New Staff</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Staff Table */}
-      <div className="relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
+      <div className={`relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden ${loading ? "min-h-[260px]" : ""}`}>
         {loading && (
           <LinearProgress className="absolute top-0 left-0 right-0 z-30" />
         )}
@@ -524,10 +642,14 @@ export function StaffClient({
         {users.length === 0 && !loading ? (
           <div className="p-12 min-h-[300px] flex items-center justify-center">
             <EmptyState
-              title="No Staff Members Found"
-              description="No sub-role staff records match your criteria."
-              actionLabel="Add New Staff Member"
-              onAction={handleOpenAddModal}
+              title={showTrash ? "Trash is Empty" : "No Staff Members Found"}
+              description={
+                showTrash
+                  ? "No deleted staff members found."
+                  : "No sub-role staff records match your criteria."
+              }
+              actionLabel={canCreate && !showTrash ? "Add New Staff Member" : undefined}
+              onAction={canCreate && !showTrash ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -542,6 +664,12 @@ export function StaffClient({
                 </TableHead>
                 <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
                   Mobile number
+                </TableHead>
+                <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
+                  Username
+                </TableHead>
+                <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
+                  Password
                 </TableHead>
                 <TableHead scope="col" className="px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700">
                   Joining date
@@ -589,14 +717,76 @@ export function StaffClient({
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="px-6 py-4">
-                      <RoleBadge
-                        roleSlug={user.role?.slug}
-                        roleName={user.role?.name}
-                      />
+                    <TableCell className="px-6 py-4 whitespace-nowrap font-medium text-slate-700">
+                      {user.role?.name || "-"}
                     </TableCell>
                     <TableCell className="px-6 py-4 font-medium text-slate-700">
                       {user.mobile}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 whitespace-nowrap">
+                      {(user as any).username ? (
+                        <span className="inline-block font-mono text-xs text-slate-700 bg-slate-100/70 px-2 py-0.5 rounded border border-slate-200/60">
+                          {(user as any).username}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 italic text-xs">-</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-6 py-4 whitespace-nowrap">
+                      {user.plainPassword ? (
+                        <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1 shadow-2xs">
+                          <span className="font-mono text-xs font-medium text-slate-700 tracking-wider select-all">
+                            {visiblePasswords[user._id]
+                              ? user.plainPassword
+                              : "••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => togglePasswordVisibility(user._id)}
+                            className="text-slate-400 hover:text-slate-700 p-0.5 rounded hover:bg-slate-200/60 transition"
+                            title={
+                              visiblePasswords[user._id]
+                                ? "Hide password"
+                                : "Show password"
+                            }
+                          >
+                            {visiblePasswords[user._id] ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPassword(user._id, user.plainPassword!)
+                            }
+                            className="text-slate-400 hover:text-blue-600 p-0.5 rounded hover:bg-blue-50 transition"
+                            title="Copy password to clipboard"
+                          >
+                            {copiedId === user._id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-slate-400 italic">
+                            Not Set
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(user)}
+                              className="text-xs text-blue-600 hover:underline font-medium"
+                            >
+                              Set
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell
                       suppressHydrationWarning
@@ -627,30 +817,63 @@ export function StaffClient({
                       <LoginStatusBadge status={user.loginStatus} />
                     </TableCell>
                     <TableCell className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleOpenEditModal(user)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                          title="Edit staff details"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleOpenStatusModal(user)}
-                          className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                            user.status === "active"
-                              ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                              : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                          }`}
-                          title={
-                            user.status === "active"
-                              ? "Account is Active — Click to deactivate"
-                              : "Account is Inactive — Click to activate"
-                          }
-                        >
-                          <Power className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {showTrash ? (
+                        (canCreate || canDelete) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreStaff(user._id)}
+                            disabled={restoringId === user._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                            title="Restore deleted staff member"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{restoringId === user._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                      ) : canEdit || canDelete ? (
+                        <div className="flex items-center justify-end gap-2">
+                          {canEdit && (
+                            <button
+                              onClick={() => handleOpenEditModal(user)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                              title="Edit staff details"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <>
+                              <button
+                                onClick={() => handleOpenStatusModal(user)}
+                                className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                                  user.status === "active"
+                                    ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                    : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                                }`}
+                                title={
+                                  user.status === "active"
+                                    ? "Account is Active — Click to deactivate"
+                                    : "Account is Inactive — Click to activate"
+                                }
+                              >
+                                <Power className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteStaff(user)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                title="Delete staff member"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -716,9 +939,17 @@ export function StaffClient({
               <select
                 required
                 value={formData.parentAdminId}
-                onChange={(e) =>
-                  setFormData({ ...formData, parentAdminId: e.target.value })
-                }
+                onChange={(e) => {
+                  const newAdminId = e.target.value;
+                  const selectedAdmin = admins.find((a) => a._id === newAdminId);
+                  const allowedSlugs = selectedAdmin?.allowedSubRoles || [];
+                  const permitted = roles.filter((r) => allowedSlugs.includes(r.slug));
+                  setFormData((prev) => ({
+                    ...prev,
+                    parentAdminId: newAdminId,
+                    roleId: permitted[0]?._id || "",
+                  }));
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               >
                 <option value="">-- Choose Admin --</option>
@@ -749,11 +980,14 @@ export function StaffClient({
                   No permitted sub-roles found for selected admin
                 </option>
               ) : (
-                availableSubRoles.map((r) => (
-                  <option key={r._id} value={r._id}>
-                    {r.name}
-                  </option>
-                ))
+                <>
+                  <option value="">-- Select Sub-Role Category --</option>
+                  {availableSubRoles.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </>
               )}
             </select>
             {currentUserRoleSlug === "super_admin" &&
@@ -938,9 +1172,19 @@ export function StaffClient({
               <select
                 required
                 value={formData.parentAdminId}
-                onChange={(e) =>
-                  setFormData({ ...formData, parentAdminId: e.target.value })
-                }
+                onChange={(e) => {
+                  const newAdminId = e.target.value;
+                  const selectedAdmin = admins.find((a) => a._id === newAdminId);
+                  const allowedSlugs = selectedAdmin?.allowedSubRoles || [];
+                  const permitted = roles.filter((r) => allowedSlugs.includes(r.slug));
+                  setFormData((prev) => ({
+                    ...prev,
+                    parentAdminId: newAdminId,
+                    roleId: permitted.some((r) => r._id === prev.roleId)
+                      ? prev.roleId
+                      : permitted[0]?._id || "",
+                  }));
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               >
                 <option value="">-- Choose Admin --</option>
@@ -966,11 +1210,20 @@ export function StaffClient({
               }
               className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
             >
-              {availableSubRoles.map((r) => (
-                <option key={r._id} value={r._id}>
-                  {r.name}
+              {availableSubRoles.length === 0 ? (
+                <option value="">
+                  No permitted sub-roles found for selected admin
                 </option>
-              ))}
+              ) : (
+                <>
+                  <option value="">-- Select Sub-Role Category --</option>
+                  {availableSubRoles.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
           </div>
 
@@ -1218,6 +1471,13 @@ export function StaffClient({
           </div>
         </div>
       </Modal>
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

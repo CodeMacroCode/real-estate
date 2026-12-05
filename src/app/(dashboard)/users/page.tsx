@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { listUsers } from "@/services/userService";
 import { listRoles } from "@/services/roleService";
 import { logSsrData } from "@/lib/ssrLogger";
@@ -16,6 +17,10 @@ export default async function UsersPage() {
 
   const isSuperAdmin = authContext.role?.slug === "super_admin";
   if (!isSuperAdmin) {
+    redirect("/dashboard");
+  }
+
+  if (!hasPermission(authContext.role, "staff_users", "view")) {
     redirect("/dashboard");
   }
 

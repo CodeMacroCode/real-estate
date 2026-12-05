@@ -1,6 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { getServerAuthContext } from '@/lib/auth/session';
+import { getAgencyAdminId, hasPermission, isAgencyAdminRole, resolveEffectivePermissions } from '@/policies/permissionPolicy';
 import { listUsers } from '@/services/userService';
 import { User } from '@/models/User';
 import { logSsrData } from '@/lib/ssrLogger';
@@ -16,9 +17,13 @@ export default async function RolesPage() {
 
   const roleSlug = authContext.role?.slug || '';
   const isSuperAdmin = roleSlug === 'super_admin';
-  const isAdmin = roleSlug === 'admin';
+  const isAdmin = isAgencyAdminRole(roleSlug);
 
-  if (!isSuperAdmin && !isAdmin) {
+  if (
+    (!isSuperAdmin && !isAdmin) ||
+    (!hasPermission(authContext.role, 'system_settings', 'view') &&
+      !hasPermission(authContext.role, 'master_settings', 'view'))
+  ) {
     redirect('/dashboard');
   }
 
@@ -41,10 +46,10 @@ export default async function RolesPage() {
         const targetDoc: any = await User.findById(initialSelectedAdminId).populate('roleId').lean();
         if (targetDoc) {
           const roleObj: any = targetDoc.roleId;
-          const effectivePermissions =
-            targetDoc.customPermissions && targetDoc.customPermissions.length > 0
-              ? targetDoc.customPermissions
-              : roleObj?.permissions || [];
+          const effectivePermissions = resolveEffectivePermissions(
+            targetDoc,
+            roleObj?.permissions,
+          );
           const cleanEffectivePermissions = JSON.parse(JSON.stringify(effectivePermissions));
           initialTargetUser = {
             _id: targetDoc._id.toString(),
@@ -61,8 +66,23 @@ export default async function RolesPage() {
         }
       }
     } else if (isAdmin) {
-      const allowedSlugs: string[] = authContext.user.allowedSubRoles || [];
+      let allowedSlugs: string[] = authContext.user.allowedSubRoles || [];
+      if (
+        roleSlug === 'sub_admin' &&
+        authContext.user.parentAdminId &&
+        allowedSlugs.length === 0
+      ) {
+        const parentAdmin = await User.findById(
+          getAgencyAdminId(authContext.user, roleSlug),
+        )
+          .select('allowedSubRoles')
+          .lean();
+        allowedSlugs = ((parentAdmin as any)?.allowedSubRoles || []).filter(
+          (s: string) => s !== 'sub_admin',
+        );
+      }
       const categoryLabels: Record<string, string> = {
+        sub_admin: 'Sub Admin',
         property_manager: 'Property Manager',
         sales_executive: 'Sales Executive',
         sales_manager: 'Sales Manager',

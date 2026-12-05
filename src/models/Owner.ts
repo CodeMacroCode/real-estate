@@ -1,6 +1,9 @@
 import mongoose, { Document, Model, Schema, Types } from "mongoose";
 
 export interface IOwnerDocument extends Document {
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   _id: Types.ObjectId;
   adminId: Types.ObjectId; // Multi-tenant org isolation
   ownerId: string; // e.g. "OWN-2026-0001"
@@ -110,6 +113,9 @@ const OwnerSchema = new Schema<IOwnerDocument>(
       ref: "User",
       required: true,
     },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   {
     timestamps: true,

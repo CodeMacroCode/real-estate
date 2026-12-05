@@ -7,6 +7,7 @@ import { ClientRequirement } from "@/models/ClientRequirement";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "clients", "view")) {
+      return errorResponse("Forbidden: You lack permission to view client requirements", 403);
     }
 
     const { id } = await params;
@@ -80,6 +85,10 @@ export async function POST(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "clients", "edit")) {
+      return errorResponse("Forbidden: You lack permission to update client requirements", 403);
     }
 
     const { id } = await params;

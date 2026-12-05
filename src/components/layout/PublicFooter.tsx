@@ -1,8 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   Building,
   ShieldCheck,
@@ -17,19 +16,93 @@ import {
   FaYoutube,
   FaXTwitter,
 } from "react-icons/fa6";
-import { appendTenantQuery } from "@/lib/portalUtils";
+import { appendTenantQuery, resolvePortalTenant } from "@/lib/portalUtils";
+import { isPlatformHost } from "@/lib/domains/normalize";
 
 interface PublicFooterProps {
   agencyName?: string;
+  agencySlug?: string;
+  adminId?: string;
   topLocations?: string[];
   settings?: any;
+  isCustomDomain?: boolean;
 }
 
-export function PublicFooter({ agencyName, topLocations = [], settings }: PublicFooterProps) {
-  const searchParams = useSearchParams();
-  const agency = searchParams.get("agency") || undefined;
-  const adminId = searchParams.get("adminId") || undefined;
-  const tenant = { agency, adminId };
+function parseHexRgb(hex?: string | null): [number, number, number] | null {
+  if (!hex || typeof hex !== "string") return null;
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (cleaned.length === 3) {
+    const r = parseInt(cleaned[0] + cleaned[0], 16);
+    const g = parseInt(cleaned[1] + cleaned[1], 16);
+    const b = parseInt(cleaned[2] + cleaned[2], 16);
+    return [r, g, b].some(Number.isNaN) ? null : [r, g, b];
+  }
+  if (cleaned.length === 6) {
+    const r = parseInt(cleaned.slice(0, 2), 16);
+    const g = parseInt(cleaned.slice(2, 4), 16);
+    const b = parseInt(cleaned.slice(4, 6), 16);
+    return [r, g, b].some(Number.isNaN) ? null : [r, g, b];
+  }
+  return null;
+}
+
+function getRelativeLuminance([r, g, b]: [number, number, number]): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function getContrastRatio(hexA: string, hexB: string): number {
+  const rgbA = parseHexRgb(hexA);
+  const rgbB = parseHexRgb(hexB);
+  if (!rgbA || !rgbB) return 1;
+  const lumA = getRelativeLuminance(rgbA);
+  const lumB = getRelativeLuminance(rgbB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function PublicFooter({
+  agencyName,
+  agencySlug,
+  adminId: adminIdProp,
+  topLocations = [],
+  settings,
+  isCustomDomain,
+}: PublicFooterProps) {
+  const [onCustomDomain, setOnCustomDomain] = useState(Boolean(isCustomDomain));
+  const [clientQuery, setClientQuery] = useState<{
+    agency?: string;
+    adminId?: string;
+  }>({});
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      if (isCustomDomain === undefined) {
+        setOnCustomDomain(!isPlatformHost(window.location.hostname));
+      } else {
+        setOnCustomDomain(isCustomDomain);
+      }
+      const params = new URLSearchParams(window.location.search);
+      const qAgency = params.get("agency") || undefined;
+      const qAdminId = params.get("adminId") || undefined;
+      if (qAgency || qAdminId) {
+        setClientQuery({ agency: qAgency, adminId: qAdminId });
+      }
+    }
+  }, [isCustomDomain]);
+
+  const tenant = resolvePortalTenant({
+    isCustomDomain: onCustomDomain,
+    agencySlug,
+    adminId: adminIdProp,
+    searchAgency: clientQuery.agency,
+    searchAdminId: clientQuery.adminId,
+    settingsAdminId: settings?.adminId,
+  });
 
   // Fallback locations only if tenant has no active listings
   const locationsToDisplay =
@@ -38,31 +111,50 @@ export function PublicFooter({ agencyName, topLocations = [], settings }: Public
       : ["Wardha Road", "Dharampeth", "Besa", "Hingna Road", "Amravati Road"];
 
   const displayName = settings?.branding?.companyName || agencyName || "Real Estate Agency";
-  const aboutText =
-    settings?.footer?.aboutText ||
-    `${displayName} official verified customer property exchange. Curating 100% RERA-registered developments, clean-titled freeholds, and verified residential plots with full documentation scrutiny.`;
-  const badgeText = settings?.regulatory?.badgeText || "MahaRERA Approved Partner";
-  const copyrightText =
-    settings?.footer?.copyrightText ||
-    `© ${new Date().getFullYear()} ${displayName}. All rights reserved.`;
+  const aboutText = settings?.footer?.aboutText?.trim() || "";
+  const badgeText = settings?.regulatory?.badgeText?.trim() || "";
+  const copyrightText = settings?.footer?.copyrightText?.trim() || "";
 
-  const contactAddress =
-    settings?.contact?.address ||
-    "Civil Lines, Wardha Road Junction, Nagpur, Maharashtra 440001";
-  const contactPhone = settings?.contact?.phone || "+91 (0712) 256-8900";
-  const contactEmail = settings?.contact?.email || "contact@propertyportal.in";
+  const contactAddress = settings?.contact?.address?.trim() || "";
+  const contactPhone = settings?.contact?.phone?.trim() || "";
+  const contactAlternatePhone = settings?.contact?.alternatePhone?.trim() || "";
+  const contactEmail = settings?.contact?.email?.trim() || "";
   const socialLinks = settings?.socialLinks || {};
   const footerLogo = settings?.footer?.logoUrl || settings?.branding?.logoUrl;
+
+  const footerBgColor = settings?.theme?.deepColor?.trim() || "#0b2d22";
+  const rawPaperColor = settings?.theme?.paperColor?.trim() || "#f6f2ea";
+  const rawAccentColor = settings?.theme?.accentColor?.trim() || "#b5822c";
+  const bgRgb = parseHexRgb(footerBgColor);
+  const isDarkFooter = bgRgb ? getRelativeLuminance(bgRgb) < 0.45 : true;
+
+  const footerTextColor =
+    getContrastRatio(footerBgColor, rawPaperColor) >= 4.5
+      ? rawPaperColor
+      : isDarkFooter
+        ? "#f8fafc"
+        : "#0f172a";
+
+  const footerHeadingColor =
+    getContrastRatio(footerBgColor, rawAccentColor) >= 3.2
+      ? rawAccentColor
+      : isDarkFooter
+        ? "#e2e8f0"
+        : "#1e293b";
 
   return (
     <footer
       id="contact"
       className="text-paper text-xs border-t-2"
-      style={{
-        backgroundColor: "var(--deep-green, #0b2d22)",
-        borderColor: "var(--ink-green, #0e3b2e)",
-        color: "var(--paper, #f6f2ea)",
-      }}
+      style={
+        {
+          backgroundColor: footerBgColor,
+          borderColor: "var(--ink-green, #0e3b2e)",
+          color: footerTextColor,
+          "--paper": footerTextColor,
+          "--brass": footerHeadingColor,
+        } as React.CSSProperties
+      }
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-8">
         {/* 4 Columns (brand blurb, Explore, Localities, Contact) */}
@@ -87,13 +179,17 @@ export function PublicFooter({ agencyName, topLocations = [], settings }: Public
                 {displayName}
               </div>
             </div>
-            <p className="text-paper/90 text-[11px] leading-relaxed">
-              {aboutText}
-            </p>
-            <div className="pt-1 flex items-center gap-1.5 text-brass text-[10px] font-semibold tracking-wider uppercase">
-              <ShieldCheck className="size-3.5" strokeWidth={1.5} />
-              <span>{badgeText}</span>
-            </div>
+            {aboutText && (
+              <p className="text-paper/90 text-[11px] leading-relaxed">
+                {aboutText}
+              </p>
+            )}
+            {badgeText && (
+              <div className="pt-1 flex items-center gap-1.5 text-brass text-[10px] font-semibold tracking-wider uppercase">
+                <ShieldCheck className="size-3.5" strokeWidth={1.5} />
+                <span>{badgeText}</span>
+              </div>
+            )}
 
             {/* Social Media Links with Real Icons */}
             {(socialLinks.facebook ||
@@ -169,6 +265,14 @@ export function PublicFooter({ agencyName, topLocations = [], settings }: Public
             <ul className="space-y-1.5 text-[11px] text-paper/90 font-medium">
               <li>
                 <Link
+                  href={appendTenantQuery("/portal-properties", tenant)}
+                  className="hover:text-brass transition-colors"
+                >
+                  Home &amp; All Listings
+                </Link>
+              </li>
+              <li>
+                <Link
                   href={appendTenantQuery(
                     "/portal-properties?transactionType=Sale",
                     tenant,
@@ -206,6 +310,17 @@ export function PublicFooter({ agencyName, topLocations = [], settings }: Public
                   className="hover:text-brass transition-colors"
                 >
                   Commercial Offices &amp; Retail
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href={appendTenantQuery(
+                    "/portal-about",
+                    tenant,
+                  )}
+                  className="hover:text-brass transition-colors"
+                >
+                  About Us &amp; Credentials
                 </Link>
               </li>
               <li>
@@ -250,39 +365,54 @@ export function PublicFooter({ agencyName, topLocations = [], settings }: Public
               Registry &amp; Office
             </div>
             <div className="space-y-2 text-[11px] text-paper/90">
-              <div className="flex items-start gap-2">
-                <MapPin
-                  className="size-3.5 text-brass shrink-0 mt-0.5"
-                  strokeWidth={1.5}
-                />
-                <span>{contactAddress}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Phone
-                  className="size-3.5 text-brass shrink-0"
-                  strokeWidth={1.5}
-                />
-                <span>{contactPhone}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Mail
-                  className="size-3.5 text-brass shrink-0"
-                  strokeWidth={1.5}
-                />
-                <span>{contactEmail}</span>
-              </div>
+              {contactAddress && (
+                <div className="flex items-start gap-2">
+                  <MapPin
+                    className="size-3.5 text-brass shrink-0 mt-0.5"
+                    strokeWidth={1.5}
+                  />
+                  <span>{contactAddress}</span>
+                </div>
+              )}
+              {(contactPhone || contactAlternatePhone) && (
+                <div className="flex items-start gap-2">
+                  <Phone
+                    className="size-3.5 text-brass shrink-0 mt-0.5"
+                    strokeWidth={1.5}
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    {contactPhone && <span>{contactPhone}</span>}
+                    {contactAlternatePhone && (
+                      <span className="text-paper/80">{contactAlternatePhone}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {contactEmail && (
+                <div className="flex items-center gap-2">
+                  <Mail
+                    className="size-3.5 text-brass shrink-0"
+                    strokeWidth={1.5}
+                  />
+                  <span>{contactEmail}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
         {/* Legal, Copyright */}
-        <div className="pt-3 border-t border-ink-green/40 text-[10px] text-paper/70 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>{copyrightText}</span>
-          <span className="inline-flex items-center gap-1.5 text-brass font-medium">
-            <ShieldCheck className="size-3.5 shrink-0 text-brass" strokeWidth={1.5} />
-            <span>{badgeText}</span>
-          </span>
-        </div>
+        {(copyrightText || badgeText) && (
+          <div className="pt-3 border-t border-ink-green/40 text-[10px] text-paper/70 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span>{copyrightText}</span>
+            {badgeText && (
+              <span className="inline-flex items-center gap-1.5 text-brass font-medium">
+                <ShieldCheck className="size-3.5 shrink-0 text-brass" strokeWidth={1.5} />
+                <span>{badgeText}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </footer>
   );

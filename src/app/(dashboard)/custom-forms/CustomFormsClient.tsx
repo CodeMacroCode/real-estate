@@ -16,6 +16,9 @@ import { FormBuilderDialog } from './form-builder-dialog';
 import { AdminAssignmentDialog } from './admin-assignment-dialog';
 import { AdminAssignmentsTab, FormAssignmentRow } from './admin-assignments-tab';
 import { AdminImpactDialog } from './admin-impact-dialog';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { hasPermission } from '@/policies/permissionPolicy';
+import { TrashToggleButton } from '@/components/ui/TrashToggleButton';
 
 interface CustomFormsClientProps {
   initialForms?: FormTemplate[];
@@ -26,12 +29,18 @@ export function CustomFormsClient({
   initialForms = [],
   initialAssignments = [],
 }: CustomFormsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, 'campaigns_lead_sources', 'create');
+  const canEdit = hasPermission(role, 'campaigns_lead_sources', 'edit');
+  const canDelete = hasPermission(role, 'campaigns_lead_sources', 'delete');
+
   const [activeTab, setActiveTab] = useState<'library' | 'assignments'>('library');
   const [forms, setForms] = useState<FormTemplate[]>(initialForms);
   const [assignments, setAssignments] = useState<FormAssignmentRow[]>(initialAssignments);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [showTrash, setShowTrash] = useState(false);
 
   // Modals state
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
@@ -50,11 +59,12 @@ export function CustomFormsClient({
     publicSlug?: string;
   } | null>(null);
 
-  const fetchFormsData = useCallback(async () => {
+  const fetchFormsData = useCallback(async (trashOverride?: boolean) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/custom-forms');
+      const isTrash = trashOverride !== undefined ? trashOverride : showTrash;
+      const res = await fetch(`/api/custom-forms${isTrash ? '?deleted=true' : ''}`);
       const json = await res.json();
       if (json.success && json.data) {
         setForms(json.data.forms || []);
@@ -67,7 +77,23 @@ export function CustomFormsClient({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showTrash]);
+
+  const handleRestoreForm = async (form: FormTemplate) => {
+    try {
+      const res = await fetch(`/api/custom-forms/${form._id}/restore`, {
+        method: 'POST',
+      });
+      const json = await res.json();
+      if (json.success) {
+        await fetchFormsData();
+      } else {
+        alert(json.error || 'Failed to restore form');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Error restoring form');
+    }
+  };
 
   const handleDeleteForm = async (form: FormTemplate) => {
     if (!confirm(`Are you sure you want to delete "${form.name}"?`)) return;
@@ -185,6 +211,17 @@ export function CustomFormsClient({
           </div>
 
           <div className="flex items-center gap-2">
+            {activeTab === 'library' && (
+              <TrashToggleButton
+                showTrash={showTrash}
+                onToggle={() => {
+                  const next = !showTrash;
+                  setShowTrash(next);
+                  fetchFormsData(next);
+                }}
+                className="h-9 px-3 text-xs"
+              />
+            )}
             <button
               type="button"
               onClick={() => fetchFormsData()}
@@ -194,17 +231,19 @@ export function CustomFormsClient({
               <RefreshCw className="w-4 h-4 text-slate-400" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedFormToEdit(null);
-                setIsBuilderOpen(true);
-              }}
-              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-purple-600 rounded-lg hover:bg-purple-700 transition shadow-xs whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create New Form</span>
-            </button>
+            {canCreate && !showTrash && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFormToEdit(null);
+                  setIsBuilderOpen(true);
+                }}
+                className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-purple-600 rounded-lg hover:bg-purple-700 transition shadow-xs whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create New Form</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -252,15 +291,28 @@ export function CustomFormsClient({
                     key={form._id}
                     form={form}
                     assignedCount={assignedCount}
-                    onEdit={(f) => {
-                      setSelectedFormToEdit(f);
-                      setIsBuilderOpen(true);
-                    }}
-                    onAssign={(f) => {
-                      setSelectedFormToAssign(f);
-                      setIsAssignOpen(true);
-                    }}
-                    onDelete={handleDeleteForm}
+                    onRestore={
+                      showTrash && (canCreate || canDelete)
+                        ? handleRestoreForm
+                        : undefined
+                    }
+                    onEdit={
+                      !showTrash && canEdit
+                        ? (f) => {
+                            setSelectedFormToEdit(f);
+                            setIsBuilderOpen(true);
+                          }
+                        : undefined
+                    }
+                    onAssign={
+                      !showTrash && canCreate
+                        ? (f) => {
+                            setSelectedFormToAssign(f);
+                            setIsAssignOpen(true);
+                          }
+                        : undefined
+                    }
+                    onDelete={!showTrash && canDelete ? handleDeleteForm : undefined}
                   />
                 );
               })}
@@ -271,11 +323,15 @@ export function CustomFormsClient({
         /* Admin Assignments Tab */
         <AdminAssignmentsTab
           assignments={assignments}
-          onOpenAssignDialog={() => {
-            setSelectedFormToAssign(null);
-            setIsAssignOpen(true);
-          }}
-          onOpenImpactDialog={handleOpenImpact}
+          onOpenAssignDialog={
+            canCreate
+              ? () => {
+                  setSelectedFormToAssign(null);
+                  setIsAssignOpen(true);
+                }
+              : undefined
+          }
+          onOpenImpactDialog={canEdit ? handleOpenImpact : undefined}
         />
       )}
 

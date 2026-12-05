@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import {
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { SafeUser, IUserSession } from '@/types';
 import { RoleBadge } from '../ui/Badge';
+import { hasPermission } from '@/policies/permissionPolicy';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -44,6 +45,7 @@ export function Header({ user }: HeaderProps) {
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
   const [isExitingImpersonation, setIsExitingImpersonation] = useState(false);
   const [dynamicBreadcrumbLabels, setDynamicBreadcrumbLabels] = useState<Record<string, string>>({});
+  const fetchedBreadcrumbSegmentsRef = useRef<Set<string>>(new Set());
 
   const fetchSessions = async () => {
     setIsLoadingSessions(true);
@@ -68,7 +70,7 @@ export function Header({ user }: HeaderProps) {
     fetchSessions();
   };
 
-  // Listen to breadcrumb updates from child pages or fetch client name when on client-information/[id]
+  // Listen to breadcrumb updates from child pages
   useEffect(() => {
     const handleUpdate = (e: CustomEvent) => {
       if (e.detail?.segment && e.detail?.label) {
@@ -80,16 +82,24 @@ export function Header({ user }: HeaderProps) {
     };
 
     window.addEventListener('updateBreadcrumbLabel' as any, handleUpdate);
+    return () => {
+      window.removeEventListener('updateBreadcrumbLabel' as any, handleUpdate);
+    };
+  }, []);
 
-    // Auto-resolve MongoDB ObjectId when on client-information/[id] or projects/[id]
+  // Auto-resolve MongoDB ObjectId / slug once per pathname change
+  useEffect(() => {
     const segments = pathname.split('/').filter(Boolean);
     const lastSeg = segments[segments.length - 1];
+    if (!lastSeg || fetchedBreadcrumbSegmentsRef.current.has(lastSeg)) {
+      return;
+    }
+
     if (
       segments.includes('client-information') &&
-      lastSeg &&
-      /^[0-9a-fA-F]{24}$/.test(lastSeg) &&
-      !dynamicBreadcrumbLabels[lastSeg]
+      /^[0-9a-fA-F]{24}$/.test(lastSeg)
     ) {
+      fetchedBreadcrumbSegmentsRef.current.add(lastSeg);
       fetch(`/api/clients/${lastSeg}`)
         .then((res) => res.json())
         .then((json) => {
@@ -101,14 +111,8 @@ export function Header({ user }: HeaderProps) {
           }
         })
         .catch(() => {});
-    }
-
-    if (
-      segments.includes('projects') &&
-      lastSeg &&
-      lastSeg !== 'projects' &&
-      !dynamicBreadcrumbLabels[lastSeg]
-    ) {
+    } else if (segments.includes('projects') && lastSeg !== 'projects') {
+      fetchedBreadcrumbSegmentsRef.current.add(lastSeg);
       fetch(`/api/projects/${lastSeg}`)
         .then((res) => res.json())
         .then((json) => {
@@ -122,11 +126,7 @@ export function Header({ user }: HeaderProps) {
         })
         .catch(() => {});
     }
-
-    return () => {
-      window.removeEventListener('updateBreadcrumbLabel' as any, handleUpdate);
-    };
-  }, [pathname, dynamicBreadcrumbLabels]);
+  }, [pathname]);
 
   const handleExitImpersonation = async () => {
     setIsExitingImpersonation(true);
@@ -134,6 +134,8 @@ export function Header({ user }: HeaderProps) {
       const res = await fetch('/api/auth/impersonate/exit', { method: 'POST' });
       if (res.ok) {
         window.location.href = '/users';
+      } else if (res.status === 401) {
+        window.location.href = '/login';
       }
     } catch (err) {
       console.error('Failed to exit impersonation', err);
@@ -154,6 +156,9 @@ export function Header({ user }: HeaderProps) {
       setIsSuccess(true);
       setTimeout(() => {
         setIsDialogOpen(false);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("app:navigation-start"));
+        }
         router.push('/login');
         router.refresh();
       }, 700);
@@ -212,13 +217,20 @@ export function Header({ user }: HeaderProps) {
       <div className="flex h-16 w-full items-center justify-between px-6">
         {/* Dynamic Breadcrumbs Navigation */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs">
-        <Link
-          href="/dashboard"
-          className="flex items-center gap-1 font-medium text-slate-500 hover:text-blue-600 transition"
-        >
-          <Home className="w-3.5 h-3.5" />
-          <span>Home</span>
-        </Link>
+        {hasPermission(user?.role, 'dashboard', 'view') ? (
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-1 font-medium text-slate-500 hover:text-blue-600 transition"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </Link>
+        ) : (
+          <span className="flex items-center gap-1 font-medium text-slate-500">
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </span>
+        )}
 
         {segments.map((seg, idx) => {
           const href = '/' + segments.slice(0, idx + 1).join('/');

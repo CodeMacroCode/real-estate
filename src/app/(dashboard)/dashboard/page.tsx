@@ -16,6 +16,7 @@ import { getServerAuthContext } from '@/lib/auth/session';
 import { listUsers } from '@/services/userService';
 import { getAuditLogs } from '@/services/auditService';
 import { logSsrData } from '@/lib/ssrLogger';
+import { hasPermission } from '@/policies/permissionPolicy';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +31,104 @@ export default async function DashboardPage() {
   const userPermissions = (role?.permissions || []) as any[];
 
   const isSuperAdmin = roleSlug === 'super_admin';
-  const isAdmin = roleSlug === 'admin';
+  const isAdmin = roleSlug === 'admin' || roleSlug === 'sub_admin';
   const isSubRole = !isSuperAdmin && !isAdmin;
+  const agencyAdminId =
+    roleSlug === 'sub_admin' && (currentUser as any)?.parentAdminId
+      ? String((currentUser as any).parentAdminId)
+      : currentUser._id?.toString();
+
+  const canViewDashboard = hasPermission(role, 'dashboard', 'view');
+
+  if (!canViewDashboard) {
+    const permittedRoutes: Array<{ href: string; allowed: boolean }> = [
+      { href: '/leads', allowed: !isSuperAdmin && hasPermission(role, 'leads', 'view') },
+      {
+        href: '/appointments',
+        allowed:
+          !isSuperAdmin &&
+          (hasPermission(role, 'site_visits', 'view') || hasPermission(role, 'follow_ups', 'view')),
+      },
+      {
+        href: '/client-confirmations',
+        allowed: !isSuperAdmin && hasPermission(role, 'bookings_transactions', 'view'),
+      },
+      {
+        href: '/client-information',
+        allowed: !isSuperAdmin && hasPermission(role, 'clients', 'view'),
+      },
+      { href: '/properties', allowed: !isSuperAdmin && hasPermission(role, 'properties', 'view') },
+      { href: '/projects', allowed: !isSuperAdmin && hasPermission(role, 'projects', 'view') },
+      {
+        href: '/bookings',
+        allowed: !isSuperAdmin && hasPermission(role, 'bookings_transactions', 'view'),
+      },
+      { href: '/owners', allowed: !isSuperAdmin && hasPermission(role, 'owners', 'view') },
+      { href: '/inquiries', allowed: !isSuperAdmin && hasPermission(role, 'enquiries', 'view') },
+      { href: '/website-management', allowed: hasPermission(role, 'website_cms', 'view') },
+      {
+        href: '/domains',
+        allowed: (isSuperAdmin || isAdmin) && hasPermission(role, 'website_cms', 'view'),
+      },
+      {
+        href: '/staff',
+        allowed: (isSuperAdmin || isAdmin) && hasPermission(role, 'staff_users', 'view'),
+      },
+      {
+        href: '/roles',
+        allowed:
+          (isSuperAdmin || isAdmin) &&
+          (hasPermission(role, 'system_settings', 'view') ||
+            hasPermission(role, 'master_settings', 'view')),
+      },
+      {
+        href: '/audit-logs',
+        allowed: (isSuperAdmin || isAdmin) && hasPermission(role, 'audit_logs', 'view'),
+      },
+      {
+        href: '/master-settings',
+        allowed: (isSuperAdmin || isAdmin) && hasPermission(role, 'master_settings', 'view'),
+      },
+      { href: '/users', allowed: isSuperAdmin && hasPermission(role, 'staff_users', 'view') },
+      {
+        href: '/custom-forms',
+        allowed: isSuperAdmin && hasPermission(role, 'campaigns_lead_sources', 'view'),
+      },
+      {
+        href: '/lead-social-media',
+        allowed:
+          isAdmin &&
+          (hasPermission(role, 'campaigns_lead_sources', 'view') ||
+            hasPermission(role, 'integrations', 'view')),
+      },
+    ];
+
+    const firstPermitted = permittedRoutes.find((r) => r.allowed);
+    if (firstPermitted) {
+      redirect(firstPermitted.href);
+    }
+
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600 border border-amber-200">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-bold text-slate-900">
+            Access Restricted / No Modules Assigned
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            You currently do not have access to any CRM modules. Please contact your administrator to request module permissions.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const canViewStaffUsers = hasPermission(role, 'staff_users', 'view');
+  const canViewAuditLogs = hasPermission(role, 'audit_logs', 'view');
+  const canViewRoles =
+    hasPermission(role, 'system_settings', 'view') || hasPermission(role, 'master_settings', 'view');
 
   let adminCount = 0;
   let staffCount = 0;
@@ -40,25 +137,40 @@ export default async function DashboardPage() {
   try {
     if (isSuperAdmin) {
       const [adminsData, staffData, auditData] = await Promise.all([
-        listUsers({ userType: 'admin', limit: 1 }),
-        listUsers({ userType: 'staff', limit: 1 }),
-        getAuditLogs({ limit: 1, excludeSuperAdmin: false }),
+        canViewStaffUsers
+          ? listUsers({ userType: 'admin', limit: 1 })
+          : Promise.resolve(null),
+        canViewStaffUsers
+          ? listUsers({ userType: 'staff', limit: 1 })
+          : Promise.resolve(null),
+        canViewAuditLogs
+          ? getAuditLogs({ limit: 1, excludeSuperAdmin: false })
+          : Promise.resolve(null),
       ]);
-      adminCount = adminsData.pagination.total;
-      staffCount = staffData.pagination.total;
-      auditCount = auditData.pagination.total;
+      adminCount = adminsData?.pagination.total ?? 0;
+      staffCount = staffData?.pagination.total ?? 0;
+      auditCount = auditData?.pagination.total ?? 0;
     } else if (isAdmin) {
       const [staffData, auditData] = await Promise.all([
-        listUsers({ userType: 'staff', limit: 1, parentAdminId: currentUser._id }),
-        getAuditLogs({
-          limit: 1,
-          parentAdminId: currentUser._id?.toString(),
-          excludeSuperAdmin: true,
-        }),
+        canViewStaffUsers
+          ? listUsers({
+              userType: 'staff',
+              limit: 1,
+              parentAdminId: agencyAdminId,
+              createdBy: roleSlug === 'sub_admin' ? currentUser._id : undefined,
+            })
+          : Promise.resolve(null),
+        canViewAuditLogs
+          ? getAuditLogs({
+              limit: 1,
+              parentAdminId: agencyAdminId,
+              excludeSuperAdmin: true,
+            })
+          : Promise.resolve(null),
       ]);
-      staffCount = staffData.pagination.total;
-      auditCount = auditData.pagination.total;
-    } else {
+      staffCount = staffData?.pagination.total ?? 0;
+      auditCount = auditData?.pagination.total ?? 0;
+    } else if (canViewAuditLogs) {
       const auditData = await getAuditLogs({
         limit: 1,
         userId: currentUser._id?.toString(),
@@ -88,20 +200,22 @@ export default async function DashboardPage() {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {/* Metric 1 */}
             {isSuperAdmin ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Managed Admins
-                  </span>
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                    <Users className="w-5 h-5" />
+              canViewStaffUsers && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Managed Admins
+                    </span>
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                      <Users className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-slate-900">{adminCount}</span>
+                    <span className="text-xs text-slate-500">Admin Accounts</span>
                   </div>
                 </div>
-                <div className="mt-4 flex items-baseline gap-2">
-                  <span className="text-2xl font-bold text-slate-900">{adminCount}</span>
-                  <span className="text-xs text-slate-500">Admin Accounts</span>
-                </div>
-              </div>
+              )
             ) : (
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
                 <div className="flex items-center justify-between">
@@ -122,20 +236,22 @@ export default async function DashboardPage() {
             )}
 
             {/* Metric 2: Staff Directory */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {isSuperAdmin ? 'Total Staff' : 'My Staff Directory'}
-                </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                  <Briefcase className="w-5 h-5" />
+            {canViewStaffUsers && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    {isSuperAdmin ? 'Total Staff' : 'My Staff Directory'}
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <Briefcase className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="mt-4 flex items-baseline gap-2">
+                  <span className="text-2xl font-bold text-slate-900">{staffCount}</span>
+                  <span className="text-xs text-slate-500">Sub-Role Staff</span>
                 </div>
               </div>
-              <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">{staffCount}</span>
-                <span className="text-xs text-slate-500">Sub-Role Staff</span>
-              </div>
-            </div>
+            )}
 
             {/* Metric 3: CRM Modules */}
             <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
@@ -158,113 +274,123 @@ export default async function DashboardPage() {
             </div>
 
             {/* Metric 4: Audit Records */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Audit Events
-                </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                  <History className="w-5 h-5" />
+            {canViewAuditLogs && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow transition">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Audit Events
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                    <History className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="mt-4 flex items-baseline gap-2">
+                  <span className="text-2xl font-bold text-slate-900">{auditCount}</span>
+                  <span className="text-xs text-slate-500">
+                    {isSuperAdmin ? 'All System Logs' : 'Admin & Staff Logs'}
+                  </span>
                 </div>
               </div>
-              <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">{auditCount}</span>
-                <span className="text-xs text-slate-500">
-                  {isSuperAdmin ? 'All System Logs' : 'Admin & Staff Logs'}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Management Modules (1 Row of Cards) */}
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 mb-3">Management Modules</h2>
-            <div className={`grid grid-cols-1 gap-5 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
-              {/* Users: Admins (Only visible to Super Admin) */}
-              {isSuperAdmin && (
-                <Link
-                  href="/users"
-                  className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-500 hover:shadow-md transition flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                        <Users className="w-5 h-5" />
+          {(canViewStaffUsers || canViewRoles || canViewAuditLogs) && (
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 mb-3">Management Modules</h2>
+              <div className={`grid grid-cols-1 gap-5 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+                {/* Users: Admins (Only visible to Super Admin) */}
+                {isSuperAdmin && canViewStaffUsers && (
+                  <Link
+                    href="/users"
+                    className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-500 hover:shadow-md transition flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                          <Users className="w-5 h-5" />
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-blue-600 transition" />
                       </div>
-                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-blue-600 transition" />
+                      <h3 className="mt-4 text-base font-semibold text-slate-900">Admin Management</h3>
+                      <p className="mt-1 text-xs text-slate-500 line-clamp-3">
+                        Create and manage Admin accounts, and delegate permitted sub-roles (Property Manager, Sales Executive, Sales Manager, Website Manager).
+                      </p>
                     </div>
-                    <h3 className="mt-4 text-base font-semibold text-slate-900">Admin Management</h3>
-                    <p className="mt-1 text-xs text-slate-500 line-clamp-3">
-                      Create and manage Admin accounts, and delegate permitted sub-roles (Property Manager, Sales Executive, Sales Manager, Website Manager).
-                    </p>
-                  </div>
-                </Link>
-              )}
+                  </Link>
+                )}
 
-              {/* Staff Management */}
-              <Link
-                href="/staff"
-                className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-indigo-500 hover:shadow-md transition flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                      <Briefcase className="w-5 h-5" />
+                {/* Staff Management */}
+                {canViewStaffUsers && (
+                  <Link
+                    href="/staff"
+                    className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-indigo-500 hover:shadow-md transition flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                          <Briefcase className="w-5 h-5" />
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-indigo-600 transition" />
+                      </div>
+                      <h3 className="mt-4 text-base font-semibold text-slate-900">Staff Management</h3>
+                      <p className="mt-1 text-xs text-slate-500 line-clamp-3">
+                        {isSuperAdmin
+                          ? 'Provision and manage staff members under selected Admin and permitted sub-roles.'
+                          : 'Provision and manage staff members under your authorized sub-roles.'}
+                      </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-indigo-600 transition" />
-                  </div>
-                  <h3 className="mt-4 text-base font-semibold text-slate-900">Staff Management</h3>
-                  <p className="mt-1 text-xs text-slate-500 line-clamp-3">
-                    {isSuperAdmin
-                      ? 'Provision and manage staff members under selected Admin and permitted sub-roles.'
-                      : 'Provision and manage staff members under your authorized sub-roles.'}
-                  </p>
-                </div>
-              </Link>
+                  </Link>
+                )}
 
-              {/* Roles & Permissions Matrix */}
-              <Link
-                href="/roles"
-                className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-purple-500 hover:shadow-md transition flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-50 text-purple-600">
-                      <ShieldCheck className="w-5 h-5" />
+                {/* Roles & Permissions Matrix */}
+                {canViewRoles && (
+                  <Link
+                    href="/roles"
+                    className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-purple-500 hover:shadow-md transition flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-50 text-purple-600">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-purple-600 transition" />
+                      </div>
+                      <h3 className="mt-4 text-base font-semibold text-slate-900">Roles & Permissions</h3>
+                      <p className="mt-1 text-xs text-slate-500 line-clamp-3">
+                        {isSuperAdmin
+                          ? 'Configure module access and 8-Action privilege matrices for each Admin.'
+                          : 'Customize module access for sub-role staff members within your authority.'}
+                      </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-purple-600 transition" />
-                  </div>
-                  <h3 className="mt-4 text-base font-semibold text-slate-900">Roles & Permissions</h3>
-                  <p className="mt-1 text-xs text-slate-500 line-clamp-3">
-                    {isSuperAdmin
-                      ? 'Configure module access and 8-Action privilege matrices for each Admin.'
-                      : 'Customize module access for sub-role staff members within your authority.'}
-                  </p>
-                </div>
-              </Link>
+                  </Link>
+                )}
 
-              {/* Audit Logs */}
-              <Link
-                href="/audit-logs"
-                className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-amber-500 hover:shadow-md transition flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                      <History className="w-5 h-5" />
+                {/* Audit Logs */}
+                {canViewAuditLogs && (
+                  <Link
+                    href="/audit-logs"
+                    className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-amber-500 hover:shadow-md transition flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                          <History className="w-5 h-5" />
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-amber-600 transition" />
+                      </div>
+                      <h3 className="mt-4 text-base font-semibold text-slate-900">Audit Trail</h3>
+                      <p className="mt-1 text-xs text-slate-500 line-clamp-3">
+                        {isSuperAdmin
+                          ? 'Inspect organization-wide audit events with Admin and sub-role drill-down.'
+                          : 'Inspect your own actions and activity logs of staff in your directory.'}
+                      </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 group-hover:text-amber-600 transition" />
-                  </div>
-                  <h3 className="mt-4 text-base font-semibold text-slate-900">Audit Trail</h3>
-                  <p className="mt-1 text-xs text-slate-500 line-clamp-3">
-                    {isSuperAdmin
-                      ? 'Inspect organization-wide audit events with Admin and sub-role drill-down.'
-                      : 'Inspect your own actions and activity logs of staff in your directory.'}
-                  </p>
-                </div>
-              </Link>
+                  </Link>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
 

@@ -7,6 +7,7 @@ import { modulePermissionSchema } from '@/lib/validation/schemas';
 import { z } from 'zod';
 import { recordAuditEvent } from '@/services/auditService';
 import { CRMModule, PermissionAction, ModulePermissionConfig } from '@/types';
+import { getAgencyAdminId, isAgencyAdminRole, resolveEffectivePermissions, sanitizePermissions } from '@/policies/permissionPolicy';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,8 @@ export async function GET(
     }
 
     const isSuperAdmin = authContext.role.slug === 'super_admin';
-    const isAdmin = authContext.role.slug === 'admin';
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
 
     if (!isSuperAdmin && !isAdmin) {
       return errorResponse('Forbidden: You lack authority to view user permission matrices', 403);
@@ -46,7 +48,11 @@ export async function GET(
 
     // Admin boundary check
     if (isAdmin) {
-      if (targetUser.parentAdminId?.toString() !== authContext.user._id.toString()) {
+      if (
+        targetUser.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === 'sub_admin' &&
+          targetUser.createdBy?.toString() !== authContext.user._id.toString())
+      ) {
         return errorResponse('Forbidden: You can only view permissions of staff under your administration', 403);
       }
     }
@@ -60,10 +66,13 @@ export async function GET(
 
     // Current permissions for targetUser:
     // If customPermissions are present, use those; otherwise fallback to their roleId's default permissions
-    const currentPermissions =
-      targetUser.customPermissions && targetUser.customPermissions.length > 0
-        ? targetUser.customPermissions
-        : (targetUser.roleId as any)?.permissions || [];
+    const currentPermissions = resolveEffectivePermissions(
+      {
+        customPermissions: targetUser.customPermissions as any,
+        hasCustomPermissions: targetUser.hasCustomPermissions,
+      },
+      (targetUser.roleId as any)?.permissions,
+    );
 
     return jsonResponse({
       userId: targetUser._id,
@@ -92,7 +101,8 @@ export async function PUT(
     }
 
     const isSuperAdmin = authContext.role.slug === 'super_admin';
-    const isAdmin = authContext.role.slug === 'admin';
+    const isAdmin = isAgencyAdminRole(authContext.role.slug);
+    const agencyAdminId = getAgencyAdminId(authContext.user, authContext.role.slug);
 
     if (!isSuperAdmin && !isAdmin) {
       return errorResponse('Forbidden: You lack authority to modify permission matrices', 403);
@@ -118,13 +128,17 @@ export async function PUT(
     if (isSuperAdmin) {
       // SuperAdmin has full authority to configure Admin or any staff member
     } else if (isAdmin) {
-      // Admin configuring a Sub-Role Staff member
-      if (targetUser.parentAdminId?.toString() !== authContext.user._id.toString()) {
+      // Admin / Sub Admin configuring a Sub-Role Staff member
+      if (
+        targetUser.parentAdminId?.toString() !== agencyAdminId ||
+        (authContext.role.slug === 'sub_admin' &&
+          targetUser.createdBy?.toString() !== authContext.user._id.toString())
+      ) {
         return errorResponse('Forbidden: You can only customize permissions of staff in your directory', 403);
       }
 
-      if (targetRoleSlug === 'admin') {
-        return errorResponse('Forbidden: Admins cannot configure other Admin permissions', 403);
+      if (targetRoleSlug === 'admin' || targetUser._id.toString() === authContext.user._id.toString()) {
+        return errorResponse('Forbidden: You cannot configure Admin or your own permissions', 403);
       }
 
       // Check sub-role category authorization
@@ -134,17 +148,27 @@ export async function PUT(
       }
 
       // STRICT CEILING CHECK:
-      // Ensure Admin only grants modules and actions that the Admin possesses
-      const adminPermissions = authContext.role.permissions || [];
+      // Ensure Admin only grants newly added modules and actions that the Admin possesses
+      const adminPermissions = sanitizePermissions(authContext.role.permissions as any);
+      const existingEffective = resolveEffectivePermissions(
+        {
+          customPermissions: targetUser.customPermissions as any,
+          hasCustomPermissions: targetUser.hasCustomPermissions,
+        },
+        (targetUser.roleId as any)?.permissions,
+      );
       for (const reqPerm of parseResult.data.permissions) {
-        const adminPermForModule = adminPermissions.find((p: any) => p.module === reqPerm.module);
-        if (!adminPermForModule) {
-          return errorResponse(
-            `Forbidden: You cannot grant access to module '${reqPerm.module}' as you do not possess it`,
-            403
-          );
-        }
+        const prevModule = existingEffective.find((p) => p.module === reqPerm.module);
+        const adminPermForModule = adminPermissions.find((p) => p.module === reqPerm.module);
         for (const action of reqPerm.actions) {
+          const alreadyHadAction = Boolean(prevModule?.actions.includes(action as PermissionAction));
+          if (alreadyHadAction) continue;
+          if (!adminPermForModule) {
+            return errorResponse(
+              `Forbidden: You cannot grant access to module '${reqPerm.module}' as you do not possess it`,
+              403
+            );
+          }
           if (!adminPermForModule.actions.includes(action as PermissionAction)) {
             return errorResponse(
               `Forbidden: You cannot grant action '${action}' on module '${reqPerm.module}' beyond your own authority`,
@@ -156,7 +180,10 @@ export async function PUT(
     }
 
     const oldPermissions = targetUser.customPermissions;
-    targetUser.customPermissions = parseResult.data.permissions as ModulePermissionConfig[];
+    targetUser.customPermissions = sanitizePermissions(
+      parseResult.data.permissions as ModulePermissionConfig[],
+    );
+    targetUser.hasCustomPermissions = true;
     await targetUser.save();
 
     await recordAuditEvent({

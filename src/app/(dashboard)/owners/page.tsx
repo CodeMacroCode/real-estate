@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrOwners } from "@/services/ownerService";
 import { OwnersClient } from "./OwnersClient";
 
@@ -16,6 +17,10 @@ export default async function OwnersPage({
     redirect("/login");
   }
 
+  if (!hasPermission(authContext.role, "owners", "view")) {
+    redirect("/dashboard");
+  }
+
   const roleSlug = authContext.role?.slug || "";
   const params = await searchParams;
 
@@ -23,6 +28,7 @@ export default async function OwnersPage({
   const ownershipType = params.ownershipType;
   const page = parseInt(params.page || "1", 10);
   const limit = parseInt(params.limit || "20", 10);
+  const deleted = params.deleted === "true";
 
   // SSR Data Preload: Direct MongoDB execution with Multi-Tenant Scoping
   const { owners, pagination } = await getSsrOwners({
@@ -32,6 +38,7 @@ export default async function OwnersPage({
     ownershipType,
     page,
     limit,
+    deleted,
   });
 
   return (

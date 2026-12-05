@@ -1,8 +1,10 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { IUser, SafeUser } from '../types';
+import { SOFT_DELETE_SCHEMA_FIELDS } from '../lib/softDelete';
 import './Role';
 
 export interface IUserDocument extends Omit<IUser, '_id'>, Document {
+  hasCustomPermissions: boolean;
   toSafeUser(): SafeUser;
 }
 
@@ -10,8 +12,6 @@ const UserSchema = new Schema<IUserDocument>(
   {
     employeeId: {
       type: String,
-      unique: true,
-      sparse: true,
       trim: true,
       uppercase: true,
       maxlength: [50, 'Employee ID cannot exceed 50 characters'],
@@ -24,8 +24,6 @@ const UserSchema = new Schema<IUserDocument>(
     },
     username: {
       type: String,
-      unique: true,
-      sparse: true,
       trim: true,
       lowercase: true,
       maxlength: [50, 'Username cannot exceed 50 characters'],
@@ -141,6 +139,10 @@ const UserSchema = new Schema<IUserDocument>(
         leadVisibilityScope: { type: String, enum: ['assigned', 'team', 'company'], default: 'assigned' },
       },
     ],
+    hasCustomPermissions: {
+      type: Boolean,
+      default: false,
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -173,6 +175,7 @@ const UserSchema = new Schema<IUserDocument>(
       type: Date,
       default: null,
     },
+    ...SOFT_DELETE_SCHEMA_FIELDS,
   },
   {
     timestamps: true,
@@ -190,7 +193,23 @@ const UserSchema = new Schema<IUserDocument>(
   }
 );
 
-// Indexes for performance (employeeId and email unique constraints defined on field schema)
+// Indexes for performance (employeeId and username use partialFilterExpression so null/absent values never conflict)
+UserSchema.index(
+  { employeeId: 1 },
+  {
+    unique: true,
+    sparse: true,
+    partialFilterExpression: { employeeId: { $type: 'string' } },
+  }
+);
+UserSchema.index(
+  { username: 1 },
+  {
+    unique: true,
+    sparse: true,
+    partialFilterExpression: { username: { $type: 'string' } },
+  }
+);
 UserSchema.index({ roleId: 1 });
 UserSchema.index({ status: 1 });
 UserSchema.index({ department: 1 });

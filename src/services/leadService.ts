@@ -6,12 +6,14 @@ import { Role } from "@/models/Role";
 import { CustomForm, FormAdminAssignment } from "@/models/CustomForm";
 import { Client } from "@/models/Client";
 import { AuthenticatedContext } from "@/lib/auth/session";
+import { buildLeadScopeFilter } from "@/lib/leadScoping";
 
 export interface GetLeadsParams {
   search?: string;
   status?: string;
   source?: string;
   adminId?: string;
+  staffId?: string;
   startDate?: string;
   endDate?: string;
   page?: number;
@@ -37,48 +39,42 @@ export async function getLeadsServerSide(
   const roleSlug = authContext.role?.slug || "";
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
+  const staffFilter = params.staffId?.trim() || "";
 
-  const query: any = {};
-
-  if (isSuperAdmin) {
-    if (adminFilter) {
-      query.adminId = new mongoose.Types.ObjectId(adminFilter);
-    }
-  } else if (isAdmin) {
-    query.adminId = new mongoose.Types.ObjectId(authContext.user._id);
-  } else {
-    // Sub-Role
-    const currentUser = await User.findById(authContext.user._id).lean();
-    const parentAdminId = currentUser?.parentAdminId;
-
-    if (!parentAdminId) {
-      return {
-        leads: [],
-        total: 0,
-        totalPages: 0,
-        page: 1,
-        limit,
-        stats: {
-          allCount: 0,
-          newCount: 0,
-          inProgressCount: 0,
-          completedCount: 0,
-          rejectedCount: 0,
-        },
-      };
-    }
-
-    query.adminId = parentAdminId;
-
-    if (roleSlug === "sales_executive") {
-      query.$or = [
-        {
-          assignedSubRoleId: new mongoose.Types.ObjectId(authContext.user._id),
-        },
-        { createdById: new mongoose.Types.ObjectId(authContext.user._id) },
-      ];
-    }
+  let parentAdminId: string | undefined;
+  if (!isSuperAdmin && !isAdmin) {
+    const currentUser = await User.findById(authContext.user._id)
+      .select("parentAdminId")
+      .lean();
+    parentAdminId = currentUser?.parentAdminId?.toString();
   }
+
+  const scopeResult = buildLeadScopeFilter({
+    userId: authContext.user._id.toString(),
+    roleSlug,
+    parentAdminId,
+    adminFilter,
+    staffFilter,
+  });
+
+  if (!scopeResult.ok) {
+    return {
+      leads: [],
+      total: 0,
+      totalPages: 0,
+      page: 1,
+      limit,
+      stats: {
+        allCount: 0,
+        newCount: 0,
+        inProgressCount: 0,
+        completedCount: 0,
+        rejectedCount: 0,
+      },
+    };
+  }
+
+  const query: any = { isDeleted: { $ne: true }, ...scopeResult.query };
 
   if (status) {
     query.status = status;

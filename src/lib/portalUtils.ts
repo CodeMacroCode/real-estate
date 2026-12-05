@@ -21,6 +21,34 @@ export function formatPrice(amount?: number | null): string {
 }
 
 /**
+ * Formats a property's public listing price, respecting per-sq-ft mode
+ * (displays only the per-sq-ft rate without computing a total lump-sum value).
+ */
+export function formatPropertyListingPrice(options: {
+  transactionType?: string | null;
+  pricing?: {
+    pricingMode?: string | null;
+    price?: number | null;
+    pricePerUnitArea?: number | null;
+    monthlyRent?: number | null;
+  } | null;
+  areaUnit?: string | null;
+}): string {
+  const { transactionType, pricing } = options;
+  if (transactionType === "Rent" && pricing?.monthlyRent) {
+    return `₹ ${pricing.monthlyRent.toLocaleString("en-IN")} / mo`;
+  }
+  if (
+    pricing?.pricingMode === "per_sqft" &&
+    typeof pricing?.pricePerUnitArea === "number" &&
+    pricing.pricePerUnitArea > 0
+  ) {
+    return `₹ ${pricing.pricePerUnitArea.toLocaleString("en-IN")} / sq.ft`;
+  }
+  return formatPrice(pricing?.price);
+}
+
+/**
  * Shared ordinal formatter for floor numbering (e.g. 1st, 2nd, 3rd, 4th...)
  * Fixes the "1th / 2th Floor" bug.
  */
@@ -69,4 +97,38 @@ export function appendTenantQuery(
 
   const q = params.toString();
   return q ? `${pathname}?${q}` : pathname;
+}
+
+/**
+ * Resolves tenant identity for portal navigation links, falling back from
+ * URL query params / explicit agencySlug to adminId (e.g. from settings or record)
+ * so single-property / single-project detail views never lose tenant context.
+ */
+export function resolvePortalTenant(options: {
+  isCustomDomain?: boolean;
+  agencySlug?: string | null;
+  adminId?: string | null;
+  searchAgency?: string | null;
+  searchAdminId?: string | null;
+  settingsAdminId?: unknown;
+}): { agency?: string; adminId?: string } {
+  if (options.isCustomDomain) {
+    return {};
+  }
+
+  const agency =
+    options.agencySlug?.trim() || options.searchAgency?.trim() || undefined;
+  if (agency) {
+    return { agency };
+  }
+
+  const settingsAdminStr =
+    options.settingsAdminId != null ? String(options.settingsAdminId).trim() : "";
+  const adminId =
+    options.adminId?.trim() ||
+    settingsAdminStr ||
+    options.searchAdminId?.trim() ||
+    undefined;
+
+  return adminId ? { adminId } : {};
 }

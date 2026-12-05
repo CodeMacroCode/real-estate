@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Appointment } from "@/models/Appointment";
 import { Lead } from "@/models/Lead";
+import { ClientConfirmation } from "@/models/ClientConfirmation";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
 import mongoose from "mongoose";
@@ -17,6 +19,13 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "site_visits", "edit") &&
+      !hasPermission(authContext.role, "follow_ups", "edit")
+    ) {
+      return errorResponse("Forbidden: You lack permission to edit appointments", 403);
     }
 
     await connectToDatabase();
@@ -94,6 +103,14 @@ export async function PATCH(
 
     await appointment.save();
 
+    if (appointment.confirmationId && invoiceUrl !== undefined) {
+      try {
+        await ClientConfirmation.findByIdAndUpdate(appointment.confirmationId, {
+          invoiceUrl: invoiceUrl || undefined,
+        });
+      } catch {}
+    }
+
     await recordAuditEvent({
       actor: {
         userId: authContext.user._id.toString(),
@@ -124,6 +141,13 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (
+      !hasPermission(authContext.role, "site_visits", "delete") &&
+      !hasPermission(authContext.role, "follow_ups", "delete")
+    ) {
+      return errorResponse("Forbidden: You lack permission to delete appointments", 403);
+    }
+
     await connectToDatabase();
 
     const { id } = await params;
@@ -149,10 +173,22 @@ export async function DELETE(
 
     const leadId = appointment.leadId;
 
-    await Appointment.findByIdAndDelete(id);
+    await Appointment.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
-    // If lead has no remaining appointments, revert appointmentScheduled flag
-    const remainingCount = await Appointment.countDocuments({ leadId });
+    // If lead has no remaining active appointments, revert appointmentScheduled flag
+    const remainingCount = await Appointment.countDocuments({
+      leadId,
+      isDeleted: { $ne: true },
+    });
     if (remainingCount === 0) {
       await Lead.findByIdAndUpdate(leadId, {
         appointmentScheduled: false,

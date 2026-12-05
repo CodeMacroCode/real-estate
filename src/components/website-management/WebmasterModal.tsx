@@ -17,7 +17,22 @@ import {
   Loader2,
   Search,
   MapPin,
+  Image as ImageIcon,
+  FileText,
+  Home,
+  Newspaper,
+  Plus,
+  Trash2,
+  Eye,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  HERO_COVER_RATIO_OPTIONS,
+  HERO_WHITE_GLASS_STYLE,
+  getHeroCoverImageOpacity,
+  getHeroCoverRatioOption,
+  isHeroLightGlassMode,
+} from "@/lib/websiteHero";
 
 interface WebmasterModalProps {
   isOpen: boolean;
@@ -37,7 +52,17 @@ export function WebmasterModal({
   onSaved,
 }: WebmasterModalProps) {
   const [activeTab, setActiveTab] = useState<
-    "branding" | "hero" | "theme" | "contact" | "social" | "regulatory" | "footer"
+    | "branding"
+    | "hero"
+    | "about"
+    | "theme"
+    | "contact"
+    | "social"
+    | "regulatory"
+    | "footer"
+    | "news"
+    | "templates"
+    | "seo"
   >("branding");
 
   const [formData, setFormData] = useState<any>(initialSettings || {});
@@ -45,11 +70,17 @@ export function WebmasterModal({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingFooterLogo, setUploadingFooterLogo] = useState(false);
+  const [uploadingAboutBanner, setUploadingAboutBanner] = useState(false);
+  const [uploadingOgImage, setUploadingOgImage] = useState(false);
+  const [uploadingFavicon, setUploadingFavicon] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [geoResults, setGeoResults] = useState<any[]>([]);
   const [geoError, setGeoError] = useState("");
+  const [previewTemplateModal, setPreviewTemplateModal] = useState<
+    "template1" | "default" | null
+  >(null);
 
   const MAPTILER_KEY = "CWVeoDxzhkO07kO693u0";
 
@@ -103,9 +134,7 @@ export function WebmasterModal({
 
   // Sync formData whenever initialSettings changes or modal opens
   useEffect(() => {
-    if (initialSettings) {
-      setFormData(initialSettings);
-    }
+    setFormData(initialSettings || {});
   }, [initialSettings]);
 
   if (!isOpen) return null;
@@ -116,6 +145,19 @@ export function WebmasterModal({
       [section]: {
         ...(prev[section] || {}),
         [key]: value,
+      },
+    }));
+  };
+
+  const handleSeoPageChange = (key: string, value: string) => {
+    setFormData((prev: any) => ({
+      ...prev,
+      seo: {
+        ...(prev.seo || {}),
+        pages: {
+          ...(prev.seo?.pages || {}),
+          [key]: value,
+        },
       },
     }));
   };
@@ -147,15 +189,18 @@ export function WebmasterModal({
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    type: "logo" | "banner" | "footerLogo",
+    type: "logo" | "footerLogo" | "cover" | "aboutBanner" | "ogImage" | "favicon",
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setErrorMsg("");
     if (type === "logo") setUploadingLogo(true);
-    if (type === "banner") setUploadingBanner(true);
+    if (type === "cover") setUploadingCover(true);
     if (type === "footerLogo") setUploadingFooterLogo(true);
+    if (type === "aboutBanner") setUploadingAboutBanner(true);
+    if (type === "ogImage") setUploadingOgImage(true);
+    if (type === "favicon") setUploadingFavicon(true);
 
     try {
       const data = new FormData();
@@ -180,15 +225,28 @@ export function WebmasterModal({
         handleChange("branding", "logoUrl", fileUrl);
       } else if (type === "footerLogo") {
         handleChange("footer", "logoUrl", fileUrl);
-      } else {
-        handleChange("hero", "customBannerUrl", fileUrl);
+      } else if (type === "cover") {
+        handleChange("hero", "coverImageUrl", fileUrl);
+      } else if (type === "aboutBanner") {
+        handleChange("aboutUs", "bannerImageUrl", fileUrl);
+      } else if (type === "ogImage") {
+        handleChange("seo", "ogImageUrl", fileUrl);
+      } else if (type === "favicon") {
+        handleChange("seo", "faviconUrl", fileUrl);
       }
+      toast.success("Image uploaded successfully");
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to upload file");
+      const msg = err.message || "Failed to upload file";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
+      e.target.value = "";
       if (type === "logo") setUploadingLogo(false);
-      if (type === "banner") setUploadingBanner(false);
+      if (type === "cover") setUploadingCover(false);
       if (type === "footerLogo") setUploadingFooterLogo(false);
+      if (type === "aboutBanner") setUploadingAboutBanner(false);
+      if (type === "ogImage") setUploadingOgImage(false);
+      if (type === "favicon") setUploadingFavicon(false);
     }
   };
 
@@ -211,6 +269,7 @@ export function WebmasterModal({
       }
 
       setSaveSuccess(true);
+      toast.success("Website customization saved!");
       if (onSaved) onSaved();
 
       // Automatically close the modal after brief confirmation
@@ -218,7 +277,9 @@ export function WebmasterModal({
         onClose();
       }, 700);
     } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred");
+      const msg = err.message || "An unexpected error occurred";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -259,7 +320,7 @@ export function WebmasterModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
@@ -279,10 +340,12 @@ export function WebmasterModal({
               href={`/portal-properties?agency=${agencySlug}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg shadow-2xs hover:bg-slate-50 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 bg-blue-50 border border-blue-200 rounded-lg shadow-2xs hover:bg-blue-100 transition"
+              title="Open Website Home Section"
             >
-              <span>Live Portal</span>
-              <ExternalLink className="size-3.5" />
+              <Home className="size-3.5" />
+              <span>Home Section</span>
+              <ExternalLink className="size-3" />
             </a>
             <button
               onClick={onClose}
@@ -293,95 +356,42 @@ export function WebmasterModal({
           </div>
         </div>
 
-        {/* Tab Row */}
-        <div className="flex border-b border-slate-200 bg-white overflow-x-auto text-xs font-medium">
-          <button
-            onClick={() => setActiveTab("branding")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "branding"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Building className="size-4" />
-            <span>Logo &amp; Brand</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("hero")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "hero"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Layout className="size-4" />
-            <span>Hero &amp; Banners</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("theme")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "theme"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Palette className="size-4" />
-            <span>Theme Colors</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("contact")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "contact"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Phone className="size-4" />
-            <span>Contact &amp; Map</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("social")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "social"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Globe className="size-4" />
-            <span>Social Platforms</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("regulatory")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "regulatory"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ShieldCheck className="size-4" />
-            <span>RERA Badge</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("footer")}
-            className={`px-4 py-3 flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-              activeTab === "footer"
-                ? "border-blue-600 text-blue-600 font-bold"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Layout className="size-4" />
-            <span>Footer Section</span>
-          </button>
+        {/* Tab Row (wraps cleanly without horizontal scrollbar clipping) */}
+        <div className="flex flex-wrap items-center gap-1.5 px-6 py-2.5 border-b border-slate-200 bg-white shrink-0 text-xs font-medium">
+          {[
+            { id: "branding", label: "Logo & Brand", Icon: Building },
+            { id: "hero", label: "Hero & Banners", Icon: Layout },
+            { id: "about", label: "About Us", Icon: FileText },
+            { id: "theme", label: "Theme Colors", Icon: Palette },
+            { id: "contact", label: "Contact & Map", Icon: Phone },
+            { id: "social", label: "Social Platforms", Icon: Globe },
+            { id: "regulatory", label: "RERA Badge", Icon: ShieldCheck },
+            { id: "footer", label: "Footer Section", Icon: Layout },
+            { id: "news", label: "News (60s)", Icon: Newspaper },
+            { id: "templates", label: "Template Design", Icon: Layout },
+            { id: "seo", label: "SEO & Metadata", Icon: Search },
+          ].map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id as typeof activeTab)}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer border ${
+                  isActive
+                    ? "bg-blue-50 text-blue-700 border-blue-200 font-bold"
+                    : "bg-white text-slate-600 border-transparent hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="size-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Tab Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-6">
+        <div className="p-6 overflow-y-auto flex-1 min-h-0 space-y-6">
           {errorMsg && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs flex items-center gap-2">
               <AlertCircle className="size-4 shrink-0" />
@@ -478,7 +488,19 @@ export function WebmasterModal({
           {/* 2. Hero & Banner Tab */}
           {activeTab === "hero" && (
             <div className="space-y-4">
-              <h3 className="text-sm font-bold text-slate-900">Hero Section Banners &amp; Titles</h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Hero Section Banners &amp; Titles</h3>
+                <a
+                  href={`/portal-properties?agency=${agencySlug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shrink-0"
+                >
+                  <Home className="size-3.5" />
+                  <span>Preview Home Section</span>
+                  <ExternalLink className="size-3.5" />
+                </a>
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -519,98 +541,425 @@ export function WebmasterModal({
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-100">
-                <label className="block text-xs font-semibold text-slate-700 mb-2">
-                  Hero Right Visual Type
-                </label>
-                <div className="grid grid-cols-2 gap-4">
-                  <label
-                    className={`flex items-start gap-3 p-3 border rounded-xl cursor-pointer transition ${
-                      (formData.hero?.bannerType || "default_svg") === "default_svg"
-                        ? "border-blue-600 bg-blue-50/50"
-                        : "border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="bannerType"
-                      checked={(formData.hero?.bannerType || "default_svg") === "default_svg"}
-                      onChange={() => handleChange("hero", "bannerType", "default_svg")}
-                      className="mt-0.5 text-blue-600"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">Classic Architectural Skyline (SVG)</div>
-                      <div className="text-[11px] text-slate-500">
-                        Crisp, dark green &amp; brass skyline with lit windows and sun disc.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-start gap-3 p-3 border rounded-xl cursor-pointer transition ${
-                      formData.hero?.bannerType === "custom_image"
-                        ? "border-blue-600 bg-blue-50/50"
-                        : "border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="bannerType"
-                      checked={formData.hero?.bannerType === "custom_image"}
-                      onChange={() => handleChange("hero", "bannerType", "custom_image")}
-                      className="mt-0.5 text-blue-600"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">Custom Image Banner</div>
-                      <div className="text-[11px] text-slate-500">
-                        Upload or provide a high-res landscape banner image.
-                      </div>
-                    </div>
-                  </label>
-                </div>
-
-                {formData.hero?.bannerType === "custom_image" && (
-                  <div className="mt-3">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Custom Banner Image (Server Upload)
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-900">
+                      Hero Background Cover Banner (Full-Width Green Plate)
                     </label>
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer shadow-2xs transition">
-                        <Upload className="size-4 text-blue-600" />
-                        <span>{uploadingBanner ? "Uploading banner..." : "Upload Banner Image"}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          disabled={uploadingBanner}
-                          onChange={(e) => handleFileUpload(e, "banner")}
-                          className="hidden"
-                        />
-                      </label>
-
-                      {formData.hero?.customBannerUrl && (
-                        <div className="flex items-center gap-2">
-                          <div className="h-10 w-20 border border-slate-200 rounded overflow-hidden bg-slate-50">
-                            <img
-                              src={formData.hero.customBannerUrl}
-                              alt="Banner Preview"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleChange("hero", "customBannerUrl", "")}
-                            className="text-xs text-rose-600 hover:underline font-semibold"
-                          >
-                            Remove Banner
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Recommended aspect: 16:9 or 520x300. Uploaded files are safely stored on the server.
+                    <p className="text-[11px] text-slate-500">
+                      Replaces the solid green hero background behind your headline with a custom cover image &amp; chosen aspect ratio.
                     </p>
                   </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer shadow-2xs transition">
+                      <Upload className="size-4 text-blue-600" />
+                      <span>
+                        {uploadingCover
+                          ? "Uploading cover..."
+                          : formData.hero?.coverImageUrl
+                            ? "Change Cover Banner"
+                            : "Upload Cover Banner"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={uploadingCover}
+                        onChange={(e) => handleFileUpload(e, "cover")}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {formData.hero?.coverImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => handleChange("hero", "coverImageUrl", "")}
+                        className="px-2.5 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition"
+                      >
+                        Remove Cover
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Cover Banner Aspect Ratio Selector */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {HERO_COVER_RATIO_OPTIONS.map((opt) => {
+                    const selected =
+                      (formData.hero?.coverAspectRatio || "auto") === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          handleChange("hero", "coverAspectRatio", opt.value)
+                        }
+                        className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                          selected
+                            ? "border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600/20"
+                            : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.shortLabel}</div>
+                        <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                          {opt.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Image Opacity Control */}
+                {formData.hero?.coverImageUrl && (
+                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label className="font-semibold text-slate-700">
+                        Image Opacity (Transparency)
+                      </label>
+                      <span className="text-blue-700 font-bold">
+                        {typeof formData.hero?.coverImageOpacity === "number"
+                          ? formData.hero.coverImageOpacity
+                          : 100}
+                        %
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={
+                        typeof formData.hero?.coverImageOpacity === "number"
+                          ? formData.hero.coverImageOpacity
+                          : 100
+                      }
+                      onChange={(e) =>
+                        handleChange(
+                          "hero",
+                          "coverImageOpacity",
+                          Number(e.target.value),
+                        )
+                      }
+                      className="w-full accent-blue-600 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>0% Transparent</span>
+                      <span>100% Solid</span>
+                    </div>
+                  </div>
                 )}
+
+                {/* Live Ratio Preview Box */}
+                {(() => {
+                  const activeRatio = getHeroCoverRatioOption(
+                    formData.hero?.coverAspectRatio,
+                  );
+                  const hasCover = Boolean(formData.hero?.coverImageUrl);
+                  const imageOpacity = getHeroCoverImageOpacity(
+                    formData.hero?.coverImageOpacity,
+                  );
+                  const lightGlass = hasCover && isHeroLightGlassMode(imageOpacity);
+                  const plateColor = formData.theme?.primaryColor || "#0e3b2e";
+                  return (
+                    <div
+                      className={`relative w-full overflow-hidden rounded-xl border-2 ${activeRatio.previewAspectClass} flex items-center px-5 py-4 transition-all`}
+                      style={{
+                        ...(hasCover
+                          ? HERO_WHITE_GLASS_STYLE
+                          : { backgroundColor: plateColor }),
+                        borderColor: formData.theme?.accentColor || "#b5822c",
+                      }}
+                    >
+                      {hasCover ? (
+                        <img
+                          src={formData.hero.coverImageUrl}
+                          alt="Hero Cover Preview"
+                          className="absolute inset-0 w-full h-full object-cover object-center transition-opacity"
+                          style={{ opacity: imageOpacity }}
+                        />
+                      ) : (
+                        <div className="absolute right-4 top-3 flex items-center gap-1.5 text-[10px] font-semibold text-white/75 bg-black/20 px-2.5 py-1 rounded-full">
+                          <ImageIcon className="size-3" />
+                          <span>Solid Theme Plate ({activeRatio.label})</span>
+                        </div>
+                      )}
+
+                      <div
+                        className={`relative z-10 max-w-md space-y-1 ${
+                          lightGlass
+                            ? "text-slate-900"
+                            : "text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]"
+                        }`}
+                      >
+                        {formData.hero?.eyebrowText?.trim() && (
+                          <div
+                            className="text-[9px] font-bold uppercase tracking-widest"
+                            style={{
+                              color: lightGlass
+                                ? "#9a6b1f"
+                                : formData.theme?.accentColor || "#b5822c",
+                            }}
+                          >
+                            {formData.hero.eyebrowText.trim()}
+                          </div>
+                        )}
+                        {formData.hero?.headline?.trim() && (
+                          <div className="text-sm sm:text-base font-bold leading-snug line-clamp-2">
+                            {formData.hero.headline.trim()}
+                          </div>
+                        )}
+                        <div
+                          className={`text-[10px] ${
+                            lightGlass ? "text-slate-600" : "text-white/80"
+                          }`}
+                        >
+                          Ratio: {activeRatio.label}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
+          {/* About Us Tab */}
+          {activeTab === "about" && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    About Us Page Customizer
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Configure your public About Us page story, mission, vision, stats, and agency pillars.
+                  </p>
+                </div>
+                <a
+                  href={`/portal-about?agency=${agencySlug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shrink-0"
+                >
+                  <span>Preview About Page</span>
+                  <ExternalLink className="size-3.5" />
+                </a>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Page Eyebrow Label
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.eyebrowText || ""}
+                    onChange={(e) => handleChange("aboutUs", "eyebrowText", e.target.value)}
+                    placeholder="e.g. ABOUT OUR AGENCY • VERIFIED ADVISORY"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    About Page Headline
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.headline || ""}
+                    onChange={(e) => handleChange("aboutUs", "headline", e.target.value)}
+                    placeholder="e.g. Trusted Real Estate Guidance Built on Legal Clarity."
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  About Us Image / Office Photo (Optional)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer shadow-2xs transition">
+                    <Upload className="size-4 text-blue-600" />
+                    <span>{uploadingAboutBanner ? "Uploading photo..." : "Upload About Photo"}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={uploadingAboutBanner}
+                      onChange={(e) => handleFileUpload(e, "aboutBanner")}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {formData.aboutUs?.bannerImageUrl && (
+                    <div className="flex items-center gap-2">
+                      <div className="h-10 w-16 rounded border border-slate-200 overflow-hidden bg-slate-50">
+                        <img
+                          src={formData.aboutUs.bannerImageUrl}
+                          alt="About Photo Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleChange("aboutUs", "bannerImageUrl", "")}
+                        className="text-xs font-semibold text-rose-600 hover:underline"
+                      >
+                        Remove Photo
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Agency Story &amp; Overview
+                </label>
+                <textarea
+                  rows={4}
+                  value={formData.aboutUs?.story || ""}
+                  onChange={(e) => handleChange("aboutUs", "story", e.target.value)}
+                  placeholder="Write about your agency heritage, values, RERA commitment, and expertise..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Years Experience
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.yearsExperience || ""}
+                    onChange={(e) => handleChange("aboutUs", "yearsExperience", e.target.value)}
+                    placeholder="10+"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Properties Delivered
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.propertiesSoldCount || ""}
+                    onChange={(e) => handleChange("aboutUs", "propertiesSoldCount", e.target.value)}
+                    placeholder="500+"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Happy Clients
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.happyClientsCount || ""}
+                    onChange={(e) => handleChange("aboutUs", "happyClientsCount", e.target.value)}
+                    placeholder="1,200+"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Specialist Advisors
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.teamSizeCount || ""}
+                    onChange={(e) => handleChange("aboutUs", "teamSizeCount", e.target.value)}
+                    placeholder="25+"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Mission Card
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.missionTitle || ""}
+                    onChange={(e) => handleChange("aboutUs", "missionTitle", e.target.value)}
+                    placeholder="Our Mission"
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                  <textarea
+                    rows={2}
+                    value={formData.aboutUs?.missionDescription || ""}
+                    onChange={(e) => handleChange("aboutUs", "missionDescription", e.target.value)}
+                    placeholder="Deliver transparent, verified property transactions..."
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+
+                <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Vision Card
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.aboutUs?.visionTitle || ""}
+                    onChange={(e) => handleChange("aboutUs", "visionTitle", e.target.value)}
+                    placeholder="Our Vision"
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                  <textarea
+                    rows={2}
+                    value={formData.aboutUs?.visionDescription || ""}
+                    onChange={(e) => handleChange("aboutUs", "visionDescription", e.target.value)}
+                    placeholder="Become the region's most trusted real estate advisory..."
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-slate-800">
+                  Core Highlights / Why Choose Us (3 Pillars)
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[0, 1, 2].map((idx) => {
+                    const currentHighlights = Array.isArray(formData.aboutUs?.highlights)
+                      ? formData.aboutUs.highlights
+                      : [];
+                    const item = currentHighlights[idx] || { title: "", description: "" };
+                    const updateHighlight = (field: "title" | "description", val: string) => {
+                      const next = [0, 1, 2].map((i) => ({
+                        title: currentHighlights[i]?.title || "",
+                        description: currentHighlights[i]?.description || "",
+                      }));
+                      next[idx][field] = val;
+                      handleChange("aboutUs", "highlights", next);
+                    };
+                    return (
+                      <div
+                        key={idx}
+                        className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => updateHighlight("title", e.target.value)}
+                          placeholder={`Pillar ${idx + 1} Title`}
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-semibold"
+                        />
+                        <textarea
+                          rows={2}
+                          value={item.description}
+                          onChange={(e) => updateHighlight("description", e.target.value)}
+                          placeholder={`Pillar ${idx + 1} short description...`}
+                          className="w-full px-2.5 py-1.5 text-[11px] border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
@@ -742,13 +1091,16 @@ export function WebmasterModal({
                         className="size-6 flex items-center justify-center font-bold text-white text-[10px]"
                         style={{ backgroundColor: formData.theme?.primaryColor || "#0e3b2e" }}
                       >
-                        PR
+                        {(formData.branding?.companyName || agencySlug || "A")
+                          .trim()
+                          .slice(0, 2)
+                          .toUpperCase()}
                       </div>
                       <span
                         className="font-serif font-bold text-xs"
                         style={{ color: formData.theme?.primaryColor || "#0e3b2e" }}
                       >
-                        {formData.branding?.companyName || "Agency Demo"}
+                        {formData.branding?.companyName?.trim() || agencySlug}
                       </span>
                     </div>
 
@@ -756,13 +1108,7 @@ export function WebmasterModal({
                       <span>Buy</span>
                       <span>Rent</span>
                       <span>Projects</span>
-                      <button
-                        type="button"
-                        className="px-2.5 py-1 text-[10px] font-bold text-white uppercase tracking-wider"
-                        style={{ backgroundColor: formData.theme?.primaryColor || "#0e3b2e" }}
-                      >
-                        CRM Portal
-                      </button>
+                     
                     </div>
                   </div>
 
@@ -774,19 +1120,25 @@ export function WebmasterModal({
                       borderColor: formData.theme?.accentColor || "#b5822c",
                     }}
                   >
-                    <div className="space-y-1.5 max-w-md">
-                      <span
-                        className="text-[10px] font-bold uppercase tracking-wider block"
-                        style={{ color: formData.theme?.accentColor || "#b5822c" }}
-                      >
-                        {formData.hero?.eyebrowText || "OFFICIAL PROPERTY GAZETTE"}
-                      </span>
-                      <h4 className="font-serif text-base font-bold leading-tight">
-                        {formData.hero?.headline || "Find a home with the paperwork already in order."}
-                      </h4>
-                      <p className="text-[11px] opacity-80 line-clamp-2">
-                        {formData.hero?.subheadline || "Direct buyer exchange with verified freehold residences."}
-                      </p>
+                    <div className="space-y-1.5 max-w-md min-h-[2.5rem]">
+                      {formData.hero?.eyebrowText?.trim() && (
+                        <span
+                          className="text-[10px] font-bold uppercase tracking-wider block"
+                          style={{ color: formData.theme?.accentColor || "#b5822c" }}
+                        >
+                          {formData.hero.eyebrowText.trim()}
+                        </span>
+                      )}
+                      {formData.hero?.headline?.trim() && (
+                        <h4 className="font-serif text-base font-bold leading-tight">
+                          {formData.hero.headline.trim()}
+                        </h4>
+                      )}
+                      {formData.hero?.subheadline?.trim() && (
+                        <p className="text-[11px] opacity-80 line-clamp-2">
+                          {formData.hero.subheadline.trim()}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -901,19 +1253,28 @@ export function WebmasterModal({
                   >
                     <div className="flex items-center justify-between text-[11px] mb-2 pb-2 border-b border-white/10">
                       <span className="font-serif font-bold">
-                        {formData.branding?.companyName || "Agency Footer"}
+                        {formData.branding?.companyName?.trim() || agencySlug}
                       </span>
-                      <span
-                        className="text-[10px] font-bold tracking-widest uppercase"
-                        style={{ color: formData.theme?.accentColor || "#b5822c" }}
-                      >
-                        Certified Partner
-                      </span>
+                      {formData.regulatory?.badgeText?.trim() && (
+                        <span
+                          className="text-[10px] font-bold tracking-widest uppercase"
+                          style={{ color: formData.theme?.accentColor || "#b5822c" }}
+                        >
+                          {formData.regulatory.badgeText.trim()}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[10px] opacity-70 flex justify-between">
-                      <span>© {new Date().getFullYear()} {formData.branding?.companyName || "Pandit Realty"}. All rights reserved.</span>
-                      <span style={{ color: formData.theme?.accentColor || "#b5822c" }}>Maharashtra Certified</span>
-                    </div>
+                    {(formData.footer?.copyrightText?.trim() ||
+                      formData.regulatory?.registrationNumber?.trim()) && (
+                      <div className="text-[10px] opacity-70 flex justify-between">
+                        <span>{formData.footer?.copyrightText?.trim() || ""}</span>
+                        {formData.regulatory?.registrationNumber?.trim() && (
+                          <span style={{ color: formData.theme?.accentColor || "#b5822c" }}>
+                            {formData.regulatory.registrationNumber.trim()}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1001,13 +1362,29 @@ export function WebmasterModal({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Official Mobile / Phone
+                    Office Contact / Phone Number *
                   </label>
                   <input
                     type="text"
                     value={formData.contact?.phone || ""}
                     onChange={(e) => handleChange("contact", "phone", e.target.value)}
                     placeholder="+91 (0712) 256-8900"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Displayed in 01 — Unit Specifications and portal contact headers.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Office Landline / Alternate Number
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.contact?.alternatePhone || ""}
+                    onChange={(e) => handleChange("contact", "alternatePhone", e.target.value)}
+                    placeholder="e.g. +91 712 1234567"
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -1316,10 +1693,619 @@ export function WebmasterModal({
               </div>
             </div>
           )}
+
+          {/* 8. SEO & Metadata Tab */}
+          {activeTab === "seo" && (
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">SEO &amp; Search Engine Metadata</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure how your public website appears in Google search results, social shares, and browser tabs.
+                </p>
+              </div>
+
+              {/* Search Engine Indexing Toggle */}
+              <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-50 transition">
+                <input
+                  type="checkbox"
+                  checked={formData.seo?.robotsIndex ?? true}
+                  onChange={(e) => handleChange("seo", "robotsIndex", e.target.checked)}
+                  className="mt-0.5 size-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                />
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    Allow search engines to index this website
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    When enabled, Google and other search engines can crawl and index your public pages and sitemap. Disable to set <span className="font-mono">noindex, nofollow</span>.
+                  </div>
+                </div>
+              </label>
+
+              {/* Default Meta Title & Description */}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Default Meta Title
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.seo?.metaTitle || ""}
+                    onChange={(e) => handleChange("seo", "metaTitle", e.target.value)}
+                    placeholder="e.g. Prasad Realty | RERA Verified Properties &amp; Projects in Nagpur"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Recommended: 50–60 characters. Falls back to your Company Name if left blank.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Default Meta Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formData.seo?.metaDescription || ""}
+                    onChange={(e) => handleChange("seo", "metaDescription", e.target.value)}
+                    placeholder="Explore verified residential apartments, commercial spaces, and RERA-approved projects..."
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Recommended: 140–160 characters for optimal search result snippets.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Comma-separated Meta Keywords
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.seo?.keywords || ""}
+                    onChange={(e) => handleChange("seo", "keywords", e.target.value)}
+                    placeholder="e.g. real estate, apartments for sale, RERA projects, property portal"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              {/* Social Share OG Image & Favicon */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Social Share / OG Image URL
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={formData.seo?.ogImageUrl || ""}
+                      onChange={(e) => handleChange("seo", "ogImageUrl", e.target.value)}
+                      placeholder="https://... or upload image"
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer shadow-2xs transition shrink-0">
+                      <Upload className="size-3.5 text-blue-600" />
+                      <span>{uploadingOgImage ? "..." : "Upload"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={uploadingOgImage}
+                        onChange={(e) => handleFileUpload(e, "ogImage")}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Shown when links are shared on WhatsApp, LinkedIn, or X (recommended 1200×630).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Custom Favicon URL
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={formData.seo?.faviconUrl || ""}
+                      onChange={(e) => handleChange("seo", "faviconUrl", e.target.value)}
+                      placeholder="https://... or upload icon"
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer shadow-2xs transition shrink-0">
+                      <Upload className="size-3.5 text-blue-600" />
+                      <span>{uploadingFavicon ? "..." : "Upload"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/x-icon,image/svg+xml,image/webp"
+                        disabled={uploadingFavicon}
+                        onChange={(e) => handleFileUpload(e, "favicon")}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Square icon displayed in browser tabs (PNG, ICO, or SVG).
+                  </p>
+                </div>
+              </div>
+
+              {/* Google Search Console Verification */}
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Google Search Console Verification Code
+                </label>
+                <input
+                  type="text"
+                  value={formData.seo?.googleSiteVerification || ""}
+                  onChange={(e) => handleChange("seo", "googleSiteVerification", e.target.value)}
+                  placeholder="e.g. google-site-verification token value"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Outputs <span className="font-mono">&lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot; /&gt;</span> on your portal pages.
+                </p>
+              </div>
+
+              {/* Per-Page SEO Overrides */}
+              <div className="pt-3 border-t border-slate-200 space-y-4">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Per-Page SEO Overrides (Optional)
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Customize titles and descriptions for individual portal sections. Leave blank to use the defaults above.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
+                  <div className="md:col-span-2 text-xs font-bold text-slate-800">
+                    Properties Listing Page (/portal-properties)
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Properties Page Title
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.propertiesTitle || ""}
+                      onChange={(e) => handleSeoPageChange("propertiesTitle", e.target.value)}
+                      placeholder="e.g. Verified Properties for Sale &amp; Rent"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Properties Page Description
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.propertiesDescription || ""}
+                      onChange={(e) => handleSeoPageChange("propertiesDescription", e.target.value)}
+                      placeholder="Browse RERA-verified apartments, plots, and commercial units..."
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
+                  <div className="md:col-span-2 text-xs font-bold text-slate-800">
+                    Projects Listing Page (/portal-projects)
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Projects Page Title
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.projectsTitle || ""}
+                      onChange={(e) => handleSeoPageChange("projectsTitle", e.target.value)}
+                      placeholder="e.g. Upcoming &amp; Completed Real Estate Projects"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Projects Page Description
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.projectsDescription || ""}
+                      onChange={(e) => handleSeoPageChange("projectsDescription", e.target.value)}
+                      placeholder="Explore flagship townships and residential developments..."
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
+                  <div className="md:col-span-2 text-xs font-bold text-slate-800">
+                    Contact Us Page (/portal-contact)
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Contact Page Title
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.contactTitle || ""}
+                      onChange={(e) => handleSeoPageChange("contactTitle", e.target.value)}
+                      placeholder="e.g. Contact Our Property Advisors"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Contact Page Description
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.seo?.pages?.contactDescription || ""}
+                      onChange={(e) => handleSeoPageChange("contactDescription", e.target.value)}
+                      placeholder="Get in touch with our office for site visits and inquiries..."
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 9. Real Estate News in 60 Seconds Tab */}
+          {activeTab === "news" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Real Estate News in 60 Seconds (Top 5)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Add or edit up to 5 short market update reels or videos using YouTube or Instagram links (
+                    {Array.isArray(formData.newsItems) ? Math.min(formData.newsItems.length, 5) : 0}/5).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    Array.isArray(formData.newsItems) &&
+                    formData.newsItems.length >= 5
+                  }
+                  onClick={() => {
+                    const current = Array.isArray(formData.newsItems)
+                      ? formData.newsItems
+                      : [];
+                    if (current.length >= 5) return;
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      newsItems: [
+                        ...current,
+                        { title: "", category: "", url: "" },
+                      ],
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  Add News Video
+                </button>
+              </div>
+
+              {(!Array.isArray(formData.newsItems) ||
+                formData.newsItems.length === 0) && (
+                <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-500">
+                  No news videos added yet. Click &ldquo;Add News Video&rdquo; to add a YouTube or Instagram link.
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {(Array.isArray(formData.newsItems) ? formData.newsItems : []).map(
+                  (item: { title?: string; category?: string; url?: string }, idx: number) => (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          News Item #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (formData.newsItems || []).filter(
+                              (_: any, i: number) => i !== idx
+                            );
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              newsItems: next,
+                            }));
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Headline / Title *
+                          </label>
+                          <input
+                            type="text"
+                            value={item.title || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], title: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="e.g. RERA Update: Stamp Duty Benefits Explained"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Category Badge (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={item.category || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], category: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="e.g. Market Update, RERA, Investment"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            YouTube or Instagram Link *
+                          </label>
+                          <input
+                            type="url"
+                            value={item.url || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.newsItems || [])];
+                              next[idx] = { ...next[idx], url: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                newsItems: next,
+                              }));
+                            }}
+                            placeholder="https://www.youtube.com/watch?v=... or https://www.instagram.com/reel/..."
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 10. Home Template Design Tab */}
+          {activeTab === "templates" && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Public Website Home Template Design
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Choose which layout style your public website Home page displays to visitors.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    id: "default" as const,
+                    badge: "Default Template",
+                    title: "Classic Editorial Blueprint",
+                    description:
+                      "Original editorial real estate portal layout featuring Featured Listing spotlight, searchable Curated Property Register, Interactive Floor Blueprint viewer, and Video Showcase.",
+                    highlights: [
+                      "01 — Featured Listing spotlight + companion cards",
+                      "02 — Curated Property Register with sort & pagination",
+                      "03 — Interactive Floor Blueprint & Technical Verification",
+                    ],
+                  },
+                  {
+                    id: "template1" as const,
+                    badge: "Template Design 1",
+                    title: "Modern Showcase Layout",
+                    description:
+                      "Centered New Projects & Top 5 Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
+                    highlights: [
+                      "New Projects + Top 5 Properties (5-column single row)",
+                      "Top 5 City Filter Pills & See More buttons",
+                      "Property & New Projects Video Showcase + News in 60s",
+                    ],
+                  },
+                ].map((tpl) => {
+                  const selected =
+                    (formData.homeTemplate || "default") === tpl.id;
+                  const primaryColor =
+                    formData.theme?.primaryColor || "#0e3b2e";
+                  const accentColor = formData.theme?.accentColor || "#b5822c";
+                  const paperColor = formData.theme?.paperColor || "#f6f2ea";
+
+                  return (
+                    <div
+                      key={tpl.id}
+                      onClick={() =>
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          homeTemplate: tpl.id,
+                        }))
+                      }
+                      className={`text-left p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                        selected
+                          ? "border-blue-600 bg-blue-50/60 shadow-sm"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                              selected
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {tpl.badge}
+                          </span>
+                          {selected && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700">
+                              <CheckCircle2 className="size-3.5" />
+                              Active
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Mini Visual Wireframe Preview */}
+                        <div
+                          className="rounded-lg border border-slate-200 p-2.5 space-y-2"
+                          style={{ backgroundColor: paperColor }}
+                        >
+                          <div
+                            className="h-6 rounded flex items-center justify-between px-2"
+                            style={{ backgroundColor: primaryColor }}
+                          >
+                            <span className="w-12 h-1.5 rounded bg-white/80" />
+                            <span
+                              className="w-6 h-2.5 rounded"
+                              style={{ backgroundColor: accentColor }}
+                            />
+                          </div>
+
+                          {tpl.id === "template1" ? (
+                            <div className="space-y-1.5">
+                              <div className="flex justify-center gap-1">
+                                {[1, 2, 3, 4].map((n) => (
+                                  <span
+                                    key={n}
+                                    className="w-5 h-1.5 rounded-full"
+                                    style={{
+                                      backgroundColor:
+                                        n === 1 ? accentColor : "#cbd5e1",
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-5 gap-1">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="h-6 rounded bg-white border border-slate-200"
+                                  />
+                                ))}
+                              </div>
+                              <div className="h-5 rounded bg-slate-900 grid grid-cols-5 gap-1 p-1">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="rounded-xs bg-white/20"
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <div className="grid grid-cols-3 gap-1">
+                                <div className="col-span-2 h-7 rounded bg-white border border-slate-300" />
+                                <div className="h-7 rounded bg-white border border-slate-200" />
+                              </div>
+                              <div className="grid grid-cols-3 gap-1">
+                                {[1, 2, 3].map((n) => (
+                                  <div
+                                    key={n}
+                                    className="h-5 rounded bg-white border border-slate-200"
+                                  />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-2 gap-1">
+                                <div className="h-5 rounded bg-white border border-slate-300" />
+                                <div className="h-5 rounded bg-white border border-slate-200" />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">
+                            {tpl.title}
+                          </h4>
+                          <p className="text-xs text-slate-600 leading-relaxed mt-1">
+                            {tpl.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 pt-2 border-t border-slate-200/80">
+                        <ul className="space-y-1 text-[11px] text-slate-600">
+                          {tpl.highlights.map((h) => (
+                            <li key={h} className="flex items-start gap-1.5">
+                              <span className="text-blue-600 font-bold">•</span>
+                              <span>{h}</span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewTemplateModal(tpl.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-700 rounded-lg transition cursor-pointer"
+                          >
+                            <Eye className="size-3.5" />
+                            <span>Preview Demo</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                homeTemplate: tpl.id,
+                              }));
+                            }}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                              selected
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            }`}
+                          >
+                            {selected ? "Selected" : "Select Template"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <div className="text-xs text-slate-500">
             Changes apply in real-time to your agency URL.
           </div>
@@ -1353,6 +2339,84 @@ export function WebmasterModal({
           </div>
         </div>
       </div>
+
+      {/* Live Template Preview Demo Modal */}
+      {previewTemplateModal && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Eye className="size-4 text-blue-600" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Live Preview Demo &mdash;{" "}
+                    {previewTemplateModal === "template1"
+                      ? "Template Design 1 (Modern Showcase)"
+                      : "Default Template (Classic Editorial)"}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Interactive live preview using your agency&apos;s real listings, projects, and branding.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/portal-properties?${
+                    agencySlug
+                      ? `agency=${encodeURIComponent(agencySlug)}&`
+                      : adminId
+                        ? `adminId=${encodeURIComponent(adminId)}&`
+                        : ""
+                  }previewTemplate=${previewTemplateModal}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition"
+                >
+                  <span>Open in New Tab</span>
+                  <ExternalLink className="size-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      homeTemplate: previewTemplateModal,
+                    }));
+                    setPreviewTemplateModal(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition cursor-pointer"
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  <span>Use This Template</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateModal(null)}
+                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                  aria-label="Close preview"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 bg-slate-100">
+              <iframe
+                src={`/portal-properties?${
+                  agencySlug
+                    ? `agency=${encodeURIComponent(agencySlug)}&`
+                    : adminId
+                      ? `adminId=${encodeURIComponent(adminId)}&`
+                      : ""
+                }previewTemplate=${previewTemplateModal}`}
+                title="Template Preview Demo"
+                className="w-full h-full border-0"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

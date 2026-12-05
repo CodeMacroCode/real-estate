@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { ClientConfirmation } from '@/models/ClientConfirmation';
 import { Appointment } from '@/models/Appointment';
@@ -18,6 +19,10 @@ export async function GET(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
+    if (!hasPermission(authContext.role, 'bookings_transactions', 'view')) {
+      return errorResponse('Forbidden: You lack permission to view client confirmations', 403);
+    }
+
     await connectToDatabase();
 
     const roleSlug = authContext.role?.slug || '';
@@ -27,8 +32,16 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
+    const outcome = searchParams.get('outcome')?.trim().toUpperCase();
 
-    const query: any = {};
+    const deletedOnly = searchParams.get('deleted') === 'true';
+    const query: any = {
+      isDeleted: deletedOnly ? true : { $ne: true },
+      clientConfirmation:
+        outcome === 'YES' || outcome === 'NO'
+          ? outcome
+          : { $in: ['YES', 'NO'] },
+    };
     if (isAdmin) {
       query.adminId = new mongoose.Types.ObjectId(authContext.user._id);
     } else if (!isSuperAdmin) {
@@ -66,6 +79,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'bookings_transactions', 'create')) {
+      return errorResponse('Forbidden: You lack permission to create client confirmations', 403);
     }
 
     await connectToDatabase();
@@ -120,6 +137,11 @@ export async function POST(req: NextRequest) {
     appointment.outcome = clientConfirmation;
     appointment.status = 'Completed';
     appointment.confirmationId = confirmation._id;
+    if (invoiceUrl) {
+      appointment.invoiceUrl = invoiceUrl;
+      appointment.invoiceName = 'Invoice Receipt';
+      appointment.invoiceUploadedAt = new Date();
+    }
 
     // Follow-up Chaining if MAYBE
     let nextAppointment = null;

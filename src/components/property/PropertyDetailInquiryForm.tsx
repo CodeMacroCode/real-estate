@@ -2,13 +2,15 @@
 
 import React, { useState } from "react";
 import Swal from "sweetalert2";
-import { Mail, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Mail, CheckCircle2, ShieldCheck, Download } from "lucide-react";
+import { withDownloadQuery } from "@/lib/uploadWithProgress";
 
 interface PropertyDetailInquiryFormProps {
   propertyId: string;
   propertyTitle: string;
   propertyCode?: string;
   adminId?: string;
+  brochureUrl?: string;
   className?: string;
 }
 
@@ -17,9 +19,11 @@ export function PropertyDetailInquiryForm({
   propertyTitle,
   propertyCode,
   adminId,
+  brochureUrl,
   className = "",
 }: PropertyDetailInquiryFormProps) {
   const [submitting, setSubmitting] = useState(false);
+  const [unlockedBrochureUrl, setUnlockedBrochureUrl] = useState<string>("");
   const [formData, setFormData] = useState({
     name: "",
     phone: "",
@@ -61,10 +65,27 @@ export function PropertyDetailInquiryForm({
       }
 
       setFormData({ name: "", phone: "", email: "", message: "" });
+      if (brochureUrl) {
+        setUnlockedBrochureUrl(brochureUrl);
+      }
+      const brochureHref = brochureUrl ? withDownloadQuery(brochureUrl) : "";
       Swal.fire({
         icon: "success",
         title: "Site Visit Request Sent",
-        text: `Your inquiry for "${propertyTitle}" has been scheduled with the listing desk.`,
+        html: `
+          <div style="font-size: 13px; color: #1d2a24;">
+            <p>Your inquiry for "${propertyTitle}" has been scheduled with the listing desk.</p>
+            ${
+              brochureHref
+                ? `<div style="margin-top: 12px;">
+                    <a href="${brochureHref}" download style="display: inline-block; padding: 10px 18px; background: #0e3b2e; color: #f6f2ea; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; border-radius: 6px; text-decoration: none;">
+                      Download Property Brochure
+                    </a>
+                  </div>`
+                : ""
+            }
+          </div>
+        `,
         confirmButtonColor: "#0e3b2e",
       });
     } catch (err: any) {
@@ -94,6 +115,21 @@ export function PropertyDetailInquiryForm({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {unlockedBrochureUrl && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-emerald-900">
+              Brochure Unlocked!
+            </span>
+            <a
+              href={withDownloadQuery(unlockedBrochureUrl)}
+              download
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-ink-green text-paper text-[11px] font-bold uppercase tracking-wider rounded hover:opacity-90"
+            >
+              <Download className="size-3.5" />
+              <span>Download Brochure</span>
+            </a>
+          </div>
+        )}
         <div>
           <label className="block text-[11px] font-bold uppercase tracking-wider text-ink mb-1">
             Full Name *

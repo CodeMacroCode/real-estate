@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Users,
@@ -21,7 +21,9 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrOwnerItem } from "@/services/ownerService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
@@ -33,6 +35,19 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import {
+  ExportReportFormat,
+  ExportReportMenu,
+} from "@/components/ui/ExportReportMenu";
+import { fetchAllPaginatedExportItems } from "@/lib/export/tabularReportExport";
+import {
+  ExportableOwner,
+  exportOwnersReport,
+} from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface OwnersClientProps {
   initialOwners: SsrOwnerItem[];
@@ -55,8 +70,20 @@ export function OwnersClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateOwner = hasPermission(role, "owners", "create");
+  const canDeleteOwner = hasPermission(role, "owners", "delete");
+  const canExportOwner = hasPermission(role, "owners", "export");
 
   const [owners, setOwners] = useState<SsrOwnerItem[]>(initialOwners);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const showTrash = searchParams.get("deleted") === "true";
+
+  useEffect(() => {
+    setOwners(initialOwners);
+  }, [initialOwners]);
+  const [exportingFormat, setExportingFormat] =
+    useState<ExportReportFormat | null>(null);
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [ownershipFilter, setOwnershipFilter] = useState(
     searchParams.get("ownershipType") || "ALL"
@@ -82,19 +109,52 @@ export function OwnersClient({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Apply filters via SSR URL params
-  const handleFilterChange = (newSearch?: string, newOwnership?: string) => {
+  const handleFilterChange = (newSearch?: string, newOwnership?: string, newDeleted?: boolean) => {
     const s = newSearch !== undefined ? newSearch : search;
     const o = newOwnership !== undefined ? newOwnership : ownershipFilter;
+    const d = newDeleted !== undefined ? newDeleted : showTrash;
 
     const params = new URLSearchParams();
     if (s.trim()) params.set("search", s.trim());
     if (o && o !== "ALL") params.set("ownershipType", o);
+    if (d) params.set("deleted", "true");
     params.set("page", "1");
 
     startTransition(() => {
       router.push(`/owners?${params.toString()}`);
     });
   };
+
+  const handleRestoreOwner = async (owner: SsrOwnerItem) => {
+    setRestoringId(owner._id);
+    try {
+      const res = await fetch(`/api/owners/${owner._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore owner");
+      }
+      toast.success("Owner restored successfully");
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring owner");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    toast.success("Owner restored successfully");
+    router.refresh();
+  });
 
   // Open 360-degree aggregated portfolio view
   const handleOpen360 = async (owner: SsrOwnerItem) => {
@@ -130,6 +190,9 @@ export function OwnersClient({
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Failed to register owner");
 
       toast.success(`Owner ${json.data.ownerId} registered successfully`);
@@ -176,6 +239,64 @@ export function OwnersClient({
     }
   };
 
+  const handleExportReport = async (format: ExportReportFormat) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const exportRows: ExportableOwner[] =
+        pagination.total <= initialOwners.length && initialOwners.length > 0
+          ? initialOwners
+          : await fetchAllPaginatedExportItems<ExportableOwner>(
+              async (pageNum, pageLimit) => {
+                const params = new URLSearchParams(searchParams.toString());
+                params.set("page", String(pageNum));
+                params.set("limit", String(pageLimit));
+                const res = await fetch(`/api/owners?${params.toString()}`);
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                  throw new Error(
+                    json.error || "Failed to load owners for export",
+                  );
+                }
+                const meta = json.meta || json.pagination || {};
+                return {
+                  items: json.data || [],
+                  totalPages: meta.totalPages || 1,
+                };
+              },
+            );
+
+      if (exportRows.length === 0) {
+        toast.error("No property owners match the current filters to export");
+        return;
+      }
+
+      const activeFilters = [
+        ownershipFilter !== "ALL" ? `Ownership: ${ownershipFilter}` : "",
+        search.trim() ? `Search: "${search.trim()}"` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      exportOwnersReport(format, exportRows, {
+        generatedBy: currentUser?.name || "System",
+        filterSummary: activeFilters || "All Property Owners",
+      });
+
+      const label =
+        format === "csv" ? "CSV" : format === "excel" ? "Excel" : "PDF";
+      toast.success(
+        `Exported ${exportRows.length} owner(s) to ${label} successfully!`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to export property owners",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -190,14 +311,32 @@ export function OwnersClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCreateModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-        >
-          <Plus className="size-4" />
-          Register New Owner
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => handleFilterChange(undefined, undefined, !showTrash)}
+            className="h-9 px-3 text-xs"
+          />
+
+          {canExportOwner && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
+
+          {canCreateOwner && !showTrash && (
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Register New Owner
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search and Filters */}
@@ -305,6 +444,23 @@ export function OwnersClient({
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
+                      {showTrash ? (
+                        (canCreateOwner || canDeleteOwner) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreOwner(owner)}
+                            disabled={restoringId === owner._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                            title="Restore deleted owner"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span>{restoringId === owner._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                      ) : (
+                        <>
                       <button
                         type="button"
                         onClick={() => handleOpen360(owner)}
@@ -314,14 +470,18 @@ export function OwnersClient({
                         <Eye className="size-3.5" />
                         360° View
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOwner(owner)}
-                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
-                        title="Delete Owner"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
+                      {canDeleteOwner && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOwner(owner)}
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition cursor-pointer"
+                          title="Delete Owner"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
+                        </>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -699,6 +859,13 @@ export function OwnersClient({
           </div>
         </div>
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

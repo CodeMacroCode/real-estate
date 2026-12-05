@@ -23,8 +23,10 @@ import {
   BadgeCheck,
   LucideSparkles,
   Link2,
+  BookOpen,
 } from "lucide-react";
 import { SafeUser } from "@/types";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface SidebarProps {
   user?: SafeUser | null;
@@ -33,71 +35,76 @@ interface SidebarProps {
 export function Sidebar({ user }: SidebarProps) {
   const pathname = usePathname();
 
-  const roleSlug = user?.role?.slug || "";
+  const role = user?.role;
+  const roleSlug = role?.slug || "";
   const isSuperAdmin = roleSlug === "super_admin";
-  const isAdmin = roleSlug === "admin";
+  const isAdmin = roleSlug === "admin" || roleSlug === "sub_admin";
   const isSubRole = !isSuperAdmin && !isAdmin;
 
-  // Role-wise navigation items:
-  // SuperAdmin sees: Dashboard, Users (Admins), Staff Management, Roles & Permissions, Audit Logs
-  // Admin sees: Dashboard, Staff Management, Roles & Permissions, Audit Logs
-  // Sub-Role staff sees: Dashboard only in Management (plus assigned CRM modules below)
+  const can = (
+    module: Parameters<typeof hasPermission>[1],
+    action: Parameters<typeof hasPermission>[2] = "view",
+  ) => hasPermission(role, module, action);
+
+  // Role-wise & permission-gated navigation items
   const navItems = [
     {
       name: "Dashboard",
       href: "/dashboard",
       icon: LayoutDashboard,
       active: pathname === "/dashboard",
-      visible: true,
+      visible: can("dashboard"),
     },
     {
       name: "Dynamic Forms",
       href: "/custom-forms",
       icon: FileSpreadsheet,
       active: pathname.startsWith("/custom-forms"),
-      visible: isSuperAdmin, // Form Builder owned exclusively by SuperAdmin
+      visible: isSuperAdmin && can("campaigns_lead_sources"),
     },
     {
       name: "Users (Admins)",
       href: "/users",
       icon: Users,
       active: pathname === "/users",
-      visible: isSuperAdmin,
+      visible: isSuperAdmin && can("staff_users"),
     },
     {
       name: "Staff Management",
       href: "/staff",
       icon: Briefcase,
       active: pathname.startsWith("/staff"),
-      visible: isSuperAdmin || isAdmin,
+      visible: (isSuperAdmin || isAdmin) && can("staff_users"),
     },
     {
       name: "Roles & Permissions",
       href: "/roles",
       icon: ShieldCheck,
-      active: pathname.startsWith("/roles"),
-      visible: isSuperAdmin || isAdmin,
+      active: pathname === "/roles",
+      visible:
+        (isSuperAdmin || isAdmin) &&
+        (can("system_settings") || can("master_settings")),
     },
     {
       name: "Audit Logs",
       href: "/audit-logs",
       icon: History,
       active: pathname.startsWith("/audit-logs"),
-      visible: isSuperAdmin || isAdmin,
+      visible: (isSuperAdmin || isAdmin) && can("audit_logs"),
     },
     {
       name: "Admin Website Management",
       href: "/website-management",
       icon: Globe,
       active: pathname.startsWith("/website-management"),
-      visible: true, // Visible to SuperAdmin (all URLs), Admin (their URLs), and Sub-roles
+      visible: can("website_cms"),
     },
     {
       name: "Custom Domains",
       href: "/domains",
       icon: Link2,
       active: pathname.startsWith("/domains"),
-      visible: isSuperAdmin || isAdmin,
+      visible: (isSuperAdmin || isAdmin) && can("website_cms"),
     },
   ].filter((item) => item.visible);
 
@@ -108,46 +115,35 @@ export function Sidebar({ user }: SidebarProps) {
       href: "/leads",
       icon: PhoneIncoming,
       active: pathname.startsWith("/leads"),
-      visible: !isSuperAdmin, // Admin & Sub-Roles
+      visible: !isSuperAdmin && can("leads"),
     },
     {
       name: "Appointments & Meetings",
       href: "/appointments",
       icon: Calendar,
       active: pathname.startsWith("/appointments"),
-      visible: !isSuperAdmin, // Admin & Sub-Roles
+      visible: !isSuperAdmin && (can("site_visits") || can("follow_ups")),
     },
     {
       name: "Client Confirmations",
       href: "/client-confirmations",
       icon: CheckCircle,
       active: pathname.startsWith("/client-confirmations"),
-      visible: !isSuperAdmin, // Admin & Sub-Roles
+      visible: !isSuperAdmin && can("bookings_transactions"),
     },
     {
       name: "Client Information (CRM)",
       href: "/client-information",
       icon: Users,
       active: pathname.startsWith("/client-information"),
-      visible: !isSuperAdmin, // Admin & Sub-Roles
+      visible: !isSuperAdmin && can("clients"),
     },
     {
       name: "Lead Social Media",
       href: "/lead-social-media",
       icon: Share2,
       active: pathname.startsWith("/lead-social-media"),
-      visible: isAdmin, // Connected at Admin organization level
-    },
-  ].filter((item) => item.visible);
-
-  // Social media like Publier section
-  const socialMediaItems = [
-    {
-      name: "Content Social Media",
-      href: "/content-social-media",
-      icon: LucideSparkles,
-      active: pathname.startsWith("/content-social-media"),
-      visible: true,
+      visible: isAdmin && (can("campaigns_lead_sources") || can("integrations")),
     },
   ].filter((item) => item.visible);
 
@@ -158,42 +154,42 @@ export function Sidebar({ user }: SidebarProps) {
       href: "/properties",
       icon: Building2,
       active: pathname.startsWith("/properties"),
-      visible: !isSuperAdmin,
+      visible: !isSuperAdmin && can("properties"),
     },
     {
       name: "Projects & Units",
       href: "/projects",
       icon: Layers,
       active: pathname.startsWith("/projects"),
-      visible: !isSuperAdmin,
+      visible: !isSuperAdmin && can("projects"),
     },
     {
       name: "Client Track Record",
       href: "/bookings",
       icon: FolderLock,
       active: pathname.startsWith("/bookings"),
-      visible: !isSuperAdmin,
+      visible: !isSuperAdmin && can("bookings_transactions"),
     },
     {
       name: "Property Owners",
       href: "/owners",
       icon: Briefcase,
       active: pathname.startsWith("/owners"),
-      visible: !isSuperAdmin,
+      visible: !isSuperAdmin && can("owners"),
     },
     {
       name: "Website Inquiries",
       href: "/inquiries",
       icon: PhoneIncoming,
       active: pathname.startsWith("/inquiries"),
-      visible: !isSuperAdmin,
+      visible: !isSuperAdmin && can("enquiries"),
     },
     {
       name: "Master Settings",
       href: "/master-settings",
       icon: Settings,
       active: pathname.startsWith("/master-settings"),
-      visible: isSuperAdmin || isAdmin,
+      visible: (isSuperAdmin || isAdmin) && can("master_settings"),
     },
   ].filter((item) => item.visible);
 
@@ -281,7 +277,7 @@ export function Sidebar({ user }: SidebarProps) {
         )}
 
         {/* Social Media Content Navigation */}
-        {socialMediaItems.length > 0 && (
+        {/*   {socialMediaItems.length > 0 && (
           <div>
             <div className="px-2 mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               <span>Social Media Content</span>
@@ -311,7 +307,7 @@ export function Sidebar({ user }: SidebarProps) {
               })}
             </nav>
           </div>
-        )}
+        )} */}
 
         {/* Properties & Real Estate Engine Navigation */}
         {propertiesCrmItems.length > 0 && (
@@ -345,6 +341,25 @@ export function Sidebar({ user }: SidebarProps) {
             </nav>
           </div>
         )}
+
+        {/* Role Guide at the end of sidebar navigation */}
+        <div className="pt-2 border-t border-slate-100">
+          <nav aria-label="Reference" className="space-y-1">
+            <Link
+              href="/roles/guide"
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                pathname.startsWith("/roles/guide")
+                  ? "bg-blue-50 text-blue-700 font-semibold shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              }`}
+            >
+              <BookOpen
+                className={`w-4 h-4 ${pathname.startsWith("/roles/guide") ? "text-blue-600" : "text-slate-400"}`}
+              />
+              <span>Role Guide</span>
+            </Link>
+          </nav>
+        </div>
       </div>
 
       {/* User Footer Summary */}

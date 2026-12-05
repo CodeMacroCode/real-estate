@@ -24,6 +24,8 @@ import { toast } from "sonner";
 import { SsrWebsiteManagementPortalItem } from "@/services/websiteManagementService";
 import { WebmasterModal } from "@/components/website-management/WebmasterModal";
 import { Sliders } from "lucide-react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 interface WebsiteManagementClientProps {
   initialData: {
@@ -47,6 +49,9 @@ export function WebsiteManagementClient({
   initialData,
   roleSlug,
 }: WebsiteManagementClientProps) {
+  const { role } = useAuth();
+  const canEdit = hasPermission(role, "website_cms", "edit");
+
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -74,7 +79,10 @@ export function WebsiteManagementClient({
   const handleOpenWebmaster = async (portal: SsrWebsiteManagementPortalItem) => {
     setLoadingAdminId(portal.adminId);
     try {
-      const res = await fetch(`/api/website-management/settings?adminId=${portal.adminId}`);
+      const res = await fetch(
+        `/api/website-management/settings?adminId=${portal.adminId}`,
+        { cache: "no-store" },
+      );
       const json = await res.json();
       if (json.success && json.data) {
         setWebmasterSettings(json.data);
@@ -225,8 +233,8 @@ export function WebsiteManagementClient({
 
       {/* SuperAdmin Filter / Search Bar */}
       {isSuperAdmin && (
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 max-w-md">
-          <div className="relative flex-1">
+        <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full max-w-md">
+          <div className="relative flex-1 min-w-0">
             <Search className="size-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -238,7 +246,7 @@ export function WebsiteManagementClient({
           </div>
           <button
             type="submit"
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer shrink-0"
           >
             Search
           </button>
@@ -262,25 +270,25 @@ export function WebsiteManagementClient({
               className="bg-white rounded-2xl border border-slate-200 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
             >
               {/* Card Header */}
-              <div className="p-5 border-b border-slate-100 bg-slate-50/60">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-extrabold text-slate-900 text-base">
+              <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/60">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-extrabold text-slate-900 text-base truncate">
                         {portal.agencyName}
                       </h3>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 shrink-0">
                         Admin Organization
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
                       Company: <span className="font-semibold text-slate-700">{portal.agencyName}</span>
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {/* Reset URL button - Exclusively available to SuperAdmin */}
-                    {isSuperAdmin && (
+                    {isSuperAdmin && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleResetUrl(portal)}
@@ -293,7 +301,7 @@ export function WebsiteManagementClient({
                       </button>
                     )}
 
-                    {(isSuperAdmin || meta.isAdmin) && (
+                    {(isSuperAdmin || meta.isAdmin) && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleOpenWebmaster(portal)}
@@ -306,7 +314,7 @@ export function WebsiteManagementClient({
                       </button>
                     )}
 
-                    {(isSuperAdmin || meta.isAdmin) && (
+                    {(isSuperAdmin || meta.isAdmin) && canEdit && (
                       <button
                         type="button"
                         onClick={() => handleOpenConfig(portal)}
@@ -323,8 +331,8 @@ export function WebsiteManagementClient({
                 <div className="mt-3 pt-3 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600">
                   <div className="flex items-center gap-1.5 truncate">
                     <Phone className="size-3 text-blue-600 shrink-0" />
-                    <span className="font-semibold text-slate-700 truncate">
-                      {portal.contact?.phone || portal.mobile || "No phone"}
+                    <span className="font-semibold text-slate-700 truncate" title="Office Contact / Phone Number">
+                      Office: {portal.contact?.phone || portal.mobile || "No phone"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 truncate">
@@ -345,89 +353,114 @@ export function WebsiteManagementClient({
                 </div>
 
                 {/* Published Inventory Counters */}
-                <div className="mt-3 flex items-center gap-4 text-xs font-semibold">
-                  <span className="inline-flex items-center gap-1.5 text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
+                <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-semibold">
+                  <a
+                    href={portal.urls.propertiesUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition"
+                    title="Open Live Properties in new tab"
+                  >
                     <Building2 className="size-3.5" />
-                    {portal.publishedPropertiesCount} Live Properties
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                    <span>{portal.publishedPropertiesCount} Live Properties</span>
+                    <ExternalLink className="size-3" />
+                  </a>
+                  <a
+                    href={portal.urls.projectsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg transition"
+                    title="Open Live Projects in new tab"
+                  >
                     <Layers className="size-3.5" />
-                    {portal.publishedProjectsCount} Live Projects
-                  </span>
+                    <span>{portal.publishedProjectsCount} Live Projects</span>
+                    <ExternalLink className="size-3" />
+                  </a>
                 </div>
               </div>
 
               {/* URL Portals List */}
-              <div className="p-5 space-y-3.5 flex-1 text-xs">
-                {/* Single Unified Global Agency Portal URL */}
+              <div className="p-4 sm:p-5 space-y-3.5 flex-1 text-xs">
+                {/* Single Unified Agency Website Portal URL */}
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                      <Globe className="size-4 text-blue-600" />
-                      Agency Public Website Portal Link
+                      <Globe className="size-4 text-blue-600 shrink-0" />
+                      Website Portal Link
                     </span>
-                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
                       Live for Public
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mb-2">
-                    Share this single URL with your clients, WhatsApp bio, and advertisements. Buyers can explore all your verified properties and developments in one place.
+                    Official public website link for verified listings, projects, unit specifications, and client inquiries.
                   </p>
-                  <div className="flex items-center gap-2 mt-1.5">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mt-1.5">
                     <input
                       type="text"
                       readOnly
                       value={portal.urls.customPortalUrl || portal.urls.propertiesUrl}
-                      className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg text-slate-800 select-all font-semibold"
+                      className="w-full min-w-0 flex-1 px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg text-slate-800 select-all font-semibold"
                     />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopy(
-                          portal.urls.customPortalUrl || portal.urls.propertiesUrl,
-                          "Agency Public Portal URL"
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition cursor-pointer text-xs"
-                      title="Copy URL"
-                    >
-                      {copiedUrl === (portal.urls.customPortalUrl || portal.urls.propertiesUrl) ? (
-                        <>
-                          <Check className="size-3.5" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="size-3.5" />
-                          <span>Copy Link</span>
-                        </>
-                      )}
-                    </button>
-                    <a
-                      href={portal.urls.customPortalUrl || portal.urls.propertiesUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 transition"
-                      title="Open in new tab"
-                    >
-                      <ExternalLink className="size-4" />
-                    </a>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            portal.urls.customPortalUrl || portal.urls.propertiesUrl,
+                            "Website Portal URL"
+                          )
+                        }
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition cursor-pointer text-xs"
+                        title="Copy URL"
+                      >
+                        {copiedUrl === (portal.urls.customPortalUrl || portal.urls.propertiesUrl) ? (
+                          <>
+                            <Check className="size-3.5" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3.5" />
+                            <span>Copy Link</span>
+                          </>
+                        )}
+                      </button>
+                      <a
+                        href={portal.urls.customPortalUrl || portal.urls.propertiesUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 transition shrink-0"
+                        title="Open in new tab"
+                      >
+                        <ExternalLink className="size-4" />
+                      </a>
+                    </div>
                   </div>
                 </div>
 
                 {/* Optional Subdomain / Custom Domain Status */}
                 {portal.customDomain && (
-                  <div className="px-3.5 py-2.5 bg-emerald-50/60 rounded-xl border border-emerald-200 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <div className="px-3.5 py-2.5 bg-emerald-50/60 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                       <span className="text-slate-700 font-medium">Custom Domain Connected:</span>
-                      <span className="font-mono font-bold text-emerald-800">{portal.customDomain}</span>
+                      <span className="font-mono font-bold text-emerald-800 break-all">{portal.customDomain}</span>
+                      {portal.customDomains && portal.customDomains.length > 1 && (
+                        <Link
+                          href="/domains"
+                          className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-semibold text-[10px] transition"
+                          title="Manage all custom domains"
+                        >
+                          +{portal.customDomains.length - 1} more
+                        </Link>
+                      )}
                     </div>
                     <a
-                      href={`https://${portal.customDomain}/portal-properties`}
+                      href={`https://${portal.customDomain}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-emerald-700 hover:text-emerald-900 font-bold text-[11px] inline-flex items-center gap-1"
+                      className="text-emerald-700 hover:text-emerald-900 font-bold text-[11px] inline-flex items-center gap-1 shrink-0 self-start sm:self-auto"
                     >
                       Visit Domain <ExternalLink className="size-3" />
                     </a>
@@ -436,8 +469,8 @@ export function WebsiteManagementClient({
               </div>
 
               {/* Card Footer */}
-              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-[11px] text-slate-400 font-mono">
-                <span>Agency Slug: &quot;{portal.agencySlug}&quot;</span>
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono">
+                <span className="truncate">Agency Slug: &quot;{portal.agencySlug}&quot;</span>
                 <span>ID: {portal.adminId.slice(-6)}</span>
               </div>
             </div>
@@ -447,12 +480,12 @@ export function WebsiteManagementClient({
 
       {/* SSR Pagination Controls */}
       {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-xs text-xs text-slate-600">
-          <div>
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-xs text-xs text-slate-600">
+          <div className="text-center sm:text-left">
             Showing Page <span className="font-bold text-slate-900">{pagination.page}</span> of{" "}
             <span className="font-bold text-slate-900">{pagination.totalPages}</span> ({pagination.total} total portals)
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-center">
             <button
               type="button"
               disabled={pagination.page <= 1 || isPending}
@@ -477,8 +510,8 @@ export function WebsiteManagementClient({
 
       {/* Edit Domain / Slug Modal */}
       {isConfigModalOpen && selectedAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Settings className="size-4 text-blue-600" />
@@ -512,8 +545,8 @@ export function WebsiteManagementClient({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Agency Unique URL Slug *
                 </label>
-                <div className="flex items-center">
-                  <span className="px-3 py-2 bg-slate-100 border border-r-0 border-slate-200 rounded-l-lg text-slate-500 font-mono text-xs">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center">
+                  <span className="px-3 py-2 bg-slate-100 border border-b-0 sm:border-b sm:border-r-0 border-slate-200 rounded-t-lg sm:rounded-l-lg sm:rounded-tr-none text-slate-500 font-mono text-xs shrink-0">
                     /portal-properties?agency=
                   </span>
                   <input
@@ -527,7 +560,7 @@ export function WebsiteManagementClient({
                         agencySlug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""),
                       })
                     }
-                    className="w-full px-3 py-2 border border-slate-200 rounded-r-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-xs lowercase"
+                    className="w-full min-w-0 px-3 py-2 border border-slate-200 rounded-b-lg sm:rounded-r-lg sm:rounded-bl-none focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-xs lowercase"
                   />
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">
@@ -564,13 +597,15 @@ export function WebsiteManagementClient({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingConfig}
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition disabled:opacity-50"
-                >
-                  {savingConfig ? "Saving..." : "Save Settings"}
-                </button>
+                {canEdit && (
+                  <button
+                    type="submit"
+                    disabled={savingConfig}
+                    className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition disabled:opacity-50"
+                  >
+                    {savingConfig ? "Saving..." : "Save Settings"}
+                  </button>
+                )}
               </div>
             </form>
           </div>

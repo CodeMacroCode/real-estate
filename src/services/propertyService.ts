@@ -5,10 +5,13 @@ import { Owner } from "@/models/Owner";
 import { Project } from "@/models/Project";
 import { User } from "@/models/User";
 import { MasterOption } from "@/models/MasterOption";
+import { resolveEffectivePropertyCategory } from "@/lib/propertyFormHelpers";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 
 export interface SsrPropertyItem {
   _id: string;
   adminId: string;
+  agencySlug?: string;
   propertyId: string;
   title: string;
   propertyCategory: PropertyCategory;
@@ -30,6 +33,7 @@ export interface SsrPropertyItem {
     monthlyRent?: number;
     securityDeposit?: number;
     pricePerUnitArea?: number;
+    pricingMode?: "overall" | "per_sqft";
   };
   areaDetails: {
     carpetArea?: number;
@@ -58,6 +62,10 @@ export interface SsrPropertyItem {
     featuredImage?: string;
     images?: string[];
     floorPlans?: string[];
+    brochureUrl?: string;
+    brochureMimeType?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlanMaps?: Array<{
       floorName: string;
       floorNumber?: number;
@@ -91,6 +99,7 @@ export interface GetSsrPropertiesParams {
   projectId?: string;
   page?: number;
   limit?: number;
+  deleted?: boolean;
 }
 
 /**
@@ -143,13 +152,14 @@ export async function getSsrProperties({
   projectId,
   page = 1,
   limit = 20,
+  deleted = false,
 }: GetSsrPropertiesParams) {
   await connectToDatabase();
 
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
 
-  const query: any = {};
+  const query: any = { isDeleted: deleted ? true : { $ne: true } };
 
   if (isSuperAdmin) {
     if (adminFilter) {
@@ -219,6 +229,7 @@ export async function getSsrProperties({
   const [total, docs] = await Promise.all([
     Property.countDocuments(query),
     Property.find(query)
+      .populate("adminId", "name username agencySlug agencyName")
       .populate("ownerId", "name mobile")
       .populate("projectId", "name")
       .sort({ createdAt: -1 })
@@ -227,12 +238,30 @@ export async function getSsrProperties({
       .lean(),
   ]);
 
-  const properties: SsrPropertyItem[] = docs.map((doc: any) => ({
+  const properties: SsrPropertyItem[] = docs.map((doc: any) => {
+    const adminObj =
+      doc.adminId && typeof doc.adminId === "object" ? doc.adminId : null;
+    const resolvedAdminId = adminObj?._id
+      ? adminObj._id.toString()
+      : String(doc.adminId || "");
+    const resolvedAgencySlug = adminObj
+      ? adminObj.agencySlug ||
+        adminObj.username ||
+        (adminObj.agencyName || adminObj.name || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")
+      : "";
+
+    return {
     _id: doc._id.toString(),
-    adminId: doc.adminId.toString(),
+    adminId: resolvedAdminId,
+    agencySlug: resolvedAgencySlug || undefined,
     propertyId: doc.propertyId,
     title: doc.title,
-    propertyCategory: doc.propertyCategory,
+    propertyCategory: resolveEffectivePropertyCategory(
+      doc.propertyType,
+      doc.propertyCategory,
+    ),
     propertyType: doc.propertyType,
     transactionType: doc.transactionType,
     listingType: doc.listingType || "Direct",
@@ -260,6 +289,13 @@ export async function getSsrProperties({
       images: Array.isArray(doc.media?.images) ? doc.media.images : [],
       floorPlans: Array.isArray(doc.media?.floorPlans) ? doc.media.floorPlans : [],
       floorPlanMaps: Array.isArray(doc.media?.floorPlanMaps) ? doc.media.floorPlanMaps : [],
+      brochureUrl: doc.media?.brochureUrl || "",
+      brochureMimeType: doc.media?.brochureMimeType || "",
+      socialMediaUrl: doc.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        doc.media?.socialMediaUrls,
+        doc.media?.socialMediaUrl,
+      ),
     },
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
     furnishing: doc.residentialSpecs?.furnishing || "Unfurnished",
@@ -267,7 +303,8 @@ export async function getSsrProperties({
     bathrooms: doc.residentialSpecs?.bathrooms || 0,
     createdAt: doc.createdAt?.toISOString?.() || new Date().toISOString(),
     updatedAt: doc.updatedAt?.toISOString?.() || new Date().toISOString(),
-  }));
+  };
+  });
 
   return {
     properties,

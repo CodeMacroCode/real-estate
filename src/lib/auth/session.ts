@@ -6,6 +6,7 @@ import { User } from '../../models/User';
 import { Role, IRoleDocument } from '../../models/Role';
 import { SafeUser } from '../../types';
 import { validateCsrfProtection } from './csrf';
+import { resolveEffectivePermissions } from '../../policies/permissionPolicy';
 
 import { SESSION_COOKIE_NAME } from './constants';
 export { SESSION_COOKIE_NAME };
@@ -68,8 +69,8 @@ export async function verifySessionToken(
     return null;
   }
 
-  // CRITICAL SECURITY RULE: Deactivated users must not retain authenticated access
-  if (user.status !== 'active') {
+  // CRITICAL SECURITY RULE: Deactivated or soft-deleted users must not retain authenticated access
+  if (user.status !== 'active' || (user as any).isDeleted) {
     console.warn(`[auth] Session verification failed: User ${user.email} account is not active.`);
     return null;
   }
@@ -109,10 +110,18 @@ export async function verifySessionToken(
   }
 
   // If user has customized user-centric permissions, overlay them onto role for runtime authorization
-  if (user.customPermissions && user.customPermissions.length > 0 && role.slug !== 'super_admin') {
+  if (role.slug !== 'super_admin') {
+    const roleObj = role.toObject ? role.toObject() : (role as any);
+    const effectivePermissions = resolveEffectivePermissions(
+      {
+        customPermissions: user.customPermissions as any,
+        hasCustomPermissions: user.hasCustomPermissions,
+      },
+      roleObj?.permissions,
+    );
     const effectiveRole: any = {
-      ...(role.toObject ? role.toObject() : (role as any)),
-      permissions: user.customPermissions,
+      ...roleObj,
+      permissions: effectivePermissions,
     };
     safeUser.role = effectiveRole;
     return {

@@ -4,6 +4,7 @@ import { hasPermission } from "@/policies/permissionPolicy";
 import { listUsers, createUser } from "@/services/userService";
 import { createUserSchema, formatZodError } from "@/lib/validation/schemas";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { SoftDeletedDuplicateError, softDeleteConflictResponse } from "@/lib/softDelete";
 import { Role } from "@/models/Role";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
     const roleId = searchParams.get("roleId") || "";
     const status = searchParams.get("status") || "";
     const userType = searchParams.get("userType") as "admin" | "staff" | null;
+    const deleted = searchParams.get("deleted") === "true";
 
     const isSuperAdmin = authContext.role.slug === "super_admin";
     const isAdmin = authContext.role.slug === "admin";
@@ -52,6 +54,7 @@ export async function GET(req: NextRequest) {
       excludeSuperAdmin: !isSuperAdmin,
       parentAdminId: isAdmin ? authContext.user._id : undefined,
       includePlainPassword: isSuperAdmin,
+      deleted,
     });
 
     return jsonResponse(result.users, 200, result.pagination);
@@ -153,6 +156,13 @@ export async function POST(req: NextRequest) {
 
     return jsonResponse(newUser, 201);
   } catch (error: any) {
+    if (error instanceof SoftDeletedDuplicateError) {
+      return softDeleteConflictResponse({
+        message: error.message,
+        deletedRecord: error.deletedRecord,
+        restoreEndpoint: `/api/users/${error.deletedRecord._id}/restore`,
+      });
+    }
     console.error("POST /api/users error:", error);
     const msg = error.message || "Failed to create user";
     if (msg.includes("Forbidden") || msg.includes("forbidden")) {

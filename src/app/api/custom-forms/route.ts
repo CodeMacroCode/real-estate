@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { CustomForm, FormAdminAssignment, FormField } from '@/models/CustomForm';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
+import { softDeleteConflictResponse } from '@/lib/softDelete';
 import { recordAuditEvent } from '@/services/auditService';
 import mongoose from 'mongoose';
 
@@ -15,14 +17,21 @@ export async function GET(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
+    if (!hasPermission(authContext.role, 'campaigns_lead_sources', 'view')) {
+      return errorResponse('Forbidden: You lack permission to view custom forms', 403);
+    }
+
     await connectToDatabase();
 
     const roleSlug = authContext.role?.slug || '';
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
+    const { searchParams } = new URL(req.url);
+    const deletedOnly = searchParams.get('deleted') === 'true';
+
     if (isSuperAdmin) {
-      const forms = await CustomForm.find().sort({ createdAt: -1 }).lean();
+      const forms = await CustomForm.find({ isDeleted: deletedOnly ? true : { $ne: true } }).sort({ createdAt: -1 }).lean();
       const assignments = await FormAdminAssignment.find()
         .populate('adminId', 'name email designation branch')
         .populate('formId', 'name version fields')
@@ -56,6 +65,10 @@ export async function POST(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
+    if (!hasPermission(authContext.role, 'campaigns_lead_sources', 'create')) {
+      return errorResponse('Forbidden: You lack permission to create custom forms', 403);
+    }
+
     if (authContext.role?.slug !== 'super_admin') {
       return errorResponse('Only Super Admin can create dynamic form schemas', 403);
     }
@@ -67,6 +80,22 @@ export async function POST(req: NextRequest) {
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return errorResponse('Form Name is required', 400);
+    }
+
+    const deletedForm = await CustomForm.findOne({
+      name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      isDeleted: true,
+    });
+    if (deletedForm) {
+      return softDeleteConflictResponse({
+        message: `A deleted form '${deletedForm.name}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedForm._id.toString(),
+          label: deletedForm.name,
+          deletedAt: (deletedForm as any).deletedAt,
+        },
+        restoreEndpoint: `/api/custom-forms/${deletedForm._id.toString()}/restore`,
+      });
     }
 
     if (!fields || !Array.isArray(fields) || fields.length === 0) {

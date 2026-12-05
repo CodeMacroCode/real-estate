@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrProperties } from "@/services/propertyService";
 import { getSsrMasterOptions } from "@/services/masterService";
 import { PropertiesClient } from "./PropertiesClient";
@@ -17,6 +18,10 @@ export default async function PropertiesPage({
     redirect("/login");
   }
 
+  if (!hasPermission(authContext.role, "properties", "view")) {
+    redirect("/dashboard");
+  }
+
   const roleSlug = authContext.role?.slug || "";
   const params = await searchParams;
 
@@ -29,6 +34,7 @@ export default async function PropertiesPage({
   const endDate = params.endDate;
   const page = parseInt(params.page || "1", 10);
   const limit = parseInt(params.limit || "20", 10);
+  const deleted = params.deleted === "true";
 
   // SSR Data Preload: Direct MongoDB query with multi-tenant scoping and populated Owner/Project
   const [propertiesResult, masterOptions] = await Promise.all([
@@ -44,6 +50,7 @@ export default async function PropertiesPage({
       endDate,
       page,
       limit,
+      deleted,
     }),
     getSsrMasterOptions({
       userId: authContext.user._id,

@@ -5,6 +5,7 @@ import { hashPassword } from '../lib/auth/password';
 import { encryptPassword, decryptPassword } from '../lib/auth/crypto';
 import { recordAuditEvent } from './auditService';
 import { SafeUser, UserStatus } from '../types';
+import { SoftDeletedDuplicateError } from '../lib/softDelete';
 
 export interface UserListFilters {
   page?: number;
@@ -15,11 +16,13 @@ export interface UserListFilters {
   roleId?: string;
   status?: string;
   parentAdminId?: string;
+  createdBy?: string;
   excludeSuperAdmin?: boolean;
   allowedUserIds?: string[];
   roleSlug?: string;
   userType?: 'admin' | 'staff'; // 'admin' = only Admins, 'staff' = only Sub-Role staff (non-admin, non-superadmin)
   includePlainPassword?: boolean;
+  deleted?: boolean;
 }
 
 export async function listUsers(filters: UserListFilters = {}) {
@@ -29,7 +32,9 @@ export async function listUsers(filters: UserListFilters = {}) {
   const limit = Math.min(100, Math.max(1, filters.limit || 10));
   const skip = (page - 1) * limit;
 
-  const query: Record<string, any> = {};
+  const query: Record<string, any> = {
+    isDeleted: filters.deleted ? true : { $ne: true },
+  };
 
   if (filters.userType === 'admin') {
     const adminRole = await Role.findOne({ slug: 'admin' });
@@ -84,6 +89,9 @@ export async function listUsers(filters: UserListFilters = {}) {
 
   if (filters.department) {
     query.department = filters.department;
+  }
+  if (filters.createdBy) {
+    query.createdBy = filters.createdBy;
   }
   if (filters.branch) {
     query.branch = filters.branch;
@@ -229,6 +237,16 @@ export async function createUser(data: any, actor: { userId?: string; employeeId
   });
 
   if (existingUser) {
+    if ((existingUser as any).isDeleted) {
+      throw new SoftDeletedDuplicateError(
+        `A deleted user matching '${existingUser.email}' or '@${existingUser.username}' already exists. Would you like to restore it?`,
+        {
+          _id: existingUser._id.toString(),
+          label: `${existingUser.name} (${existingUser.email})`,
+          deletedAt: (existingUser as any).deletedAt,
+        },
+      );
+    }
     if (existingUser.email.toLowerCase() === data.email.toLowerCase()) {
       throw new Error(`User with email '${data.email}' already exists`);
     }
@@ -247,8 +265,7 @@ export async function createUser(data: any, actor: { userId?: string; employeeId
   const passwordHash = await hashPassword(data.password);
   const encryptedPassword = encryptPassword(data.password);
 
-  const newUser = await User.create({
-    ...(employeeId ? { employeeId } : {}),
+  const createPayload: any = {
     username,
     name: data.name,
     email: data.email.toLowerCase(),
@@ -268,7 +285,49 @@ export async function createUser(data: any, actor: { userId?: string; employeeId
     allowedSubRoles: data.allowedSubRoles || [],
     parentAdminId: data.parentAdminId || (actor.roleSlug === 'admin' ? actor.userId : null),
     createdBy: actor.userId || null,
-  });
+  };
+
+  if (employeeId) {
+    createPayload.employeeId = employeeId;
+  }
+
+  let newUser: any;
+  try {
+    newUser = await User.create(createPayload);
+  } catch (createErr: any) {
+    if (
+      createErr?.code === 11000 &&
+      (createErr?.message?.includes('employeeId') || createErr?.keyPattern?.employeeId)
+    ) {
+      console.warn('[userService] Caught duplicate key error on employeeId. Healing index and unsetting null values...');
+      await User.updateMany(
+        { employeeId: { $in: [null, ''] } },
+        { $unset: { employeeId: 1 } }
+      ).catch(() => {});
+
+      const indexes = await User.collection.indexes().catch(() => []);
+      for (const idx of indexes) {
+        if ((idx.name === 'employeeId_1' || (idx.key && idx.key.employeeId)) && idx.name) {
+          await User.collection.dropIndex(idx.name).catch(() => {});
+        }
+      }
+
+      await User.collection.createIndex(
+        { employeeId: 1 },
+        {
+          unique: true,
+          sparse: true,
+          partialFilterExpression: { employeeId: { $type: 'string' } },
+          background: true,
+        }
+      ).catch(() => {});
+
+      // Retry creation after index repair
+      newUser = await User.create(createPayload);
+    } else {
+      throw createErr;
+    }
+  }
 
   // Record audit log
   await recordAuditEvent({
@@ -492,7 +551,16 @@ export async function deleteUser(
     throw new Error('Super Admin accounts cannot be deleted');
   }
 
-  await User.findByIdAndDelete(id);
+  await User.updateOne(
+    { _id: id },
+    {
+      $set: {
+        isDeleted: true,
+        deletedAt: new Date(),
+        deletedBy: actor.userId || null,
+      },
+    },
+  );
 
   await recordAuditEvent({
     actor,
@@ -509,4 +577,42 @@ export async function deleteUser(
     },
     source: 'web_app',
   });
+}
+
+export async function restoreUser(
+  id: string,
+  actor: { userId?: string; employeeId?: string; name: string; email: string; roleSlug: string }
+): Promise<SafeUser> {
+  await connectToDatabase();
+
+  const user = await User.findById(id).populate('roleId');
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  await User.updateOne(
+    { _id: id },
+    {
+      $set: {
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
+        status: 'active',
+      },
+    },
+  );
+
+  await recordAuditEvent({
+    actor,
+    action: 'update',
+    entity: 'user',
+    entityId: id,
+    targetUserId: id,
+    parentAdminId: user.parentAdminId ? user.parentAdminId.toString() : undefined,
+    oldValues: { isDeleted: true },
+    newValues: { isDeleted: false, status: 'active', restored: true },
+    source: 'web_app',
+  });
+
+  return getUserById(id, actor.roleSlug === 'super_admin') as Promise<SafeUser>;
 }

@@ -27,10 +27,22 @@ import {
   Users,
   UserPlus,
   Loader2,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import ScheduleAppointmentModal from "./ScheduleAppointmentModal";
+import BulkImportLeadsModal from "./BulkImportLeadsModal";
 import Lead360Modal from "@/components/Lead360Modal";
 import { DateRangeFilter } from "@/app/componets/ui/DateRangeFilter";
+import {
+  ExportReportFormat,
+  ExportReportMenu,
+} from "@/components/ui/ExportReportMenu";
+import {
+  exportLeadsToCsv,
+  exportLeadsToExcel,
+  exportLeadsToPdf,
+} from "@/lib/export/leadReportExport";
 import { Spinner } from "@/components/ui/Spinner";
 import {
   SearchableSelect,
@@ -38,6 +50,10 @@ import {
 } from "@/components/ui/SearchableSelect";
 import { SafeUser } from "@/types";
 import { FormField } from "@/models/CustomForm";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { toast } from "sonner";
 import {
   Table,
@@ -128,6 +144,8 @@ export function LeadsClient({
   const [roleSlug, setRoleSlug] = useState<string>(initialRoleSlug);
   const [leads, setLeads] = useState<LeadItem[]>(initialLeads);
   const [loading, setLoading] = useState(false);
+  const [exportingFormat, setExportingFormat] =
+    useState<ExportReportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -135,6 +153,10 @@ export function LeadsClient({
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   const [selectedAdminId, setSelectedAdminId] = useState("");
+  const [staffFilter, setStaffFilter] = useState("");
+  const [filterStaffOptions, setFilterStaffOptions] = useState<
+    SearchableSelectOption[]
+  >([]);
   const [dateRange, setDateRange] = useState<{
     start: Date | null;
     end: Date | null;
@@ -173,6 +195,8 @@ export function LeadsClient({
   // Pagination
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [totalPages, setTotalPages] = useState(initialTotalPages || 1);
   const [totalCount, setTotalCount] = useState(initialTotalCount || (initialLeads ? initialLeads.length : 0));
 
@@ -205,15 +229,26 @@ export function LeadsClient({
   const [selectedLeadIdFor360, setSelectedLeadIdFor360] = useState<
     string | null
   >(null);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
 
   // Form base state
   const [formAdminId, setFormAdminId] = useState("");
   const [leadStatus, setLeadStatus] = useState<string>("Pending");
 
+  const { role } = useAuth();
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
-  const isSalesManager = roleSlug === "sales_manager";
-  const canAssign = isSuperAdmin || isAdmin || isSalesManager;
+  const isSubAdmin = roleSlug === "sub_admin";
+  const isAdminOrSubAdmin = isAdmin || isSubAdmin;
+  const canViewLead = hasPermission(role, "leads", "view");
+  const canCreateLead = hasPermission(role, "leads", "create");
+  const canEditLead = hasPermission(role, "leads", "edit");
+  const canDeleteLead = hasPermission(role, "leads", "delete");
+  const canExportLead = hasPermission(role, "leads", "export");
+  const canAssignLead = isSuperAdmin || isAdminOrSubAdmin;
+  const canScheduleAppointment =
+    hasPermission(role, "site_visits", "create") ||
+    hasPermission(role, "follow_ups", "create");
 
   // Lock body scroll when dialog is active
   useEffect(() => {
@@ -298,7 +333,11 @@ export function LeadsClient({
       try {
         const targetAdmin =
           selectedLeadForAssign?.adminId?._id ||
-          (isAdmin ? currentUser?._id : formAdminId);
+          (isAdmin
+            ? currentUser?._id
+            : isSubAdmin
+              ? currentUser?.parentAdminId
+              : formAdminId);
 
         const params = new URLSearchParams({
           search: query,
@@ -329,11 +368,58 @@ export function LeadsClient({
     [
       selectedLeadForAssign,
       isAdmin,
+      isSubAdmin,
       currentUser?._id,
+      currentUser?.parentAdminId,
       formAdminId,
       selectedSubRoleId,
     ],
   );
+
+  // Load staff options for the Admin/SubAdmin filter toolbar
+  const fetchFilterStaffMembers = useCallback(
+    async (query: string = "") => {
+      if (!isSuperAdmin && !isAdminOrSubAdmin) return;
+      try {
+        const params = new URLSearchParams({
+          search: query,
+          limit: "50",
+        });
+        const orgAdminId = isSuperAdmin
+          ? selectedAdminId
+          : isAdmin
+            ? currentUser?._id
+            : currentUser?.parentAdminId;
+        if (orgAdminId) params.append("parentAdminId", orgAdminId);
+
+        const res = await fetch(`/api/staff?${params.toString()}`);
+        const json = await res.json();
+        if (json.success && json.data) {
+          setFilterStaffOptions(
+            json.data.map((s: any) => ({
+              value: s._id,
+              label: s.name,
+              subLabel: s.role?.name || s.designation || "Staff",
+            })),
+          );
+        }
+      } catch (err) {
+        console.error("Failed to fetch staff filter options", err);
+      }
+    },
+    [
+      isSuperAdmin,
+      isAdminOrSubAdmin,
+      isAdmin,
+      selectedAdminId,
+      currentUser?._id,
+      currentUser?.parentAdminId,
+    ],
+  );
+
+  useEffect(() => {
+    fetchFilterStaffMembers("");
+  }, [fetchFilterStaffMembers]);
 
   useEffect(() => {
     if (isAssignOpen) {
@@ -410,6 +496,9 @@ export function LeadsClient({
       if (statusFilter) params.append("status", statusFilter);
       if (sourceFilter) params.append("source", sourceFilter);
       if (selectedAdminId) params.append("adminId", selectedAdminId);
+      if (staffFilter) params.append("staffId", staffFilter);
+      if (staffFilter) params.append("staffId", staffFilter);
+      if (showTrash) params.append("deleted", "true");
       if (dateRange.startStr || (dateRange.start && !isNaN(dateRange.start.getTime()))) {
         params.append(
           "startDate",
@@ -438,11 +527,136 @@ export function LeadsClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, dateRange]);
+  }, [page, limit, search, statusFilter, sourceFilter, selectedAdminId, staffFilter, dateRange, showTrash]);
+
+  const handleRestoreLead = async (leadId: string) => {
+    setRestoringId(leadId);
+    try {
+      const res = await fetch(`/api/leads/${leadId}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore lead");
+      }
+      toast.success("Lead restored successfully");
+      await fetchLeads();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring lead");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   useEffect(() => {
     fetchLeads();
   }, [fetchLeads]);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsModalOpen(false);
+    toast.success("Lead restored successfully");
+    await fetchLeads();
+  });
+
+  const fetchAllFilteredLeadsForExport = useCallback(async () => {
+    const buildParams = (targetPage: number) => {
+      const params = new URLSearchParams({
+        page: targetPage.toString(),
+        limit: "100",
+      });
+      if (search) params.append("search", search);
+      if (statusFilter) params.append("status", statusFilter);
+      if (sourceFilter) params.append("source", sourceFilter);
+      if (selectedAdminId) params.append("adminId", selectedAdminId);
+      if (staffFilter) params.append("staffId", staffFilter);
+      if (
+        dateRange.startStr ||
+        (dateRange.start && !isNaN(dateRange.start.getTime()))
+      ) {
+        params.append(
+          "startDate",
+          dateRange.startStr || dateRange.start!.toISOString(),
+        );
+      }
+      if (
+        dateRange.endStr ||
+        (dateRange.end && !isNaN(dateRange.end.getTime()))
+      ) {
+        params.append(
+          "endDate",
+          dateRange.endStr || dateRange.end!.toISOString(),
+        );
+      }
+      return params;
+    };
+
+    const firstRes = await fetch(`/api/leads?${buildParams(1).toString()}`);
+    const firstJson = await firstRes.json();
+    if (!firstRes.ok || !firstJson.success) {
+      throw new Error(firstJson.error || "Failed to fetch leads for export");
+    }
+
+    const allRows: LeadItem[] = [...(firstJson.data || [])];
+    const pagesCount = firstJson.pagination?.totalPages || 1;
+
+    for (let p = 2; p <= pagesCount; p++) {
+      const res = await fetch(`/api/leads?${buildParams(p).toString()}`);
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.data)) {
+        allRows.push(...json.data);
+      }
+    }
+
+    return allRows;
+  }, [search, statusFilter, sourceFilter, selectedAdminId, staffFilter, dateRange]);
+
+  const handleExportReport = async (format: ExportReportFormat) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const exportRows =
+        totalCount <= leads.length && leads.length > 0
+          ? leads
+          : await fetchAllFilteredLeadsForExport();
+
+      if (exportRows.length === 0) {
+        toast.error("No leads to export");
+        return;
+      }
+
+      const activeFilters = [
+        statusFilter ? `Status=${statusFilter}` : "",
+        sourceFilter ? `Source=${sourceFilter}` : "",
+        search ? `Search="${search}"` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const meta = {
+        generatedBy: currentUser?.name || currentUser?.email || "",
+        filterSummary: activeFilters || "All Leads",
+      };
+
+      if (format === "csv") {
+        exportLeadsToCsv(exportRows);
+        toast.success(`Exported ${exportRows.length} leads to CSV!`);
+      } else if (format === "excel") {
+        exportLeadsToExcel(exportRows, meta);
+        toast.success(`Exported ${exportRows.length} leads to Excel!`);
+      } else {
+        exportLeadsToPdf(exportRows, meta);
+        toast.success(`Exported ${exportRows.length} leads to PDF!`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || `Failed to export ${format.toUpperCase()} report`);
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   // FETCH THE SPECIFIC ASSIGNED DYNAMIC FORM FOR CURRENT/SELECTED ADMIN
   const fetchAssignedForm = useCallback(async (targetAdmin?: string) => {
@@ -623,6 +837,9 @@ export function LeadsClient({
       });
 
       const json = await res.json();
+      if (modalMode === "create" && checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (json.success) {
         setIsModalOpen(false);
         fetchLeads();
@@ -654,6 +871,9 @@ export function LeadsClient({
         }),
       });
       const json = await res.json();
+      if (modalMode === "create" && checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (json.success) {
         setIsAssignOpen(false);
         setSelectedLeadForAssign(null);
@@ -748,10 +968,10 @@ export function LeadsClient({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <PhoneIncoming className="w-6 h-6 text-blue-600" />
+            <PhoneIncoming className="w-6 h-6 text-blue-600 shrink-0" />
             Leads &amp; Inquiries
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -763,21 +983,52 @@ export function LeadsClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          {canCreateLead && (
+            <button
+              type="button"
+              onClick={() => setIsBulkImportOpen(true)}
+              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition shadow-xs whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-blue-600" />
+              <span>Bulk Import</span>
+            </button>
+          )}
+
+          {canExportLead && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={loading}
+            />
+          )}
+
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+            className="h-9 px-3 text-xs"
+          />
+
           <button
             onClick={() => fetchLeads()}
-            className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-sm"
+            className="flex h-9 items-center gap-1.5 px-3 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition shadow-xs whitespace-nowrap"
           >
-            <RefreshCw className="w-4 h-4 text-slate-400" />
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
-          <button
-            onClick={handleOpenAddModal}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Lead</span>
-          </button>
+
+          {canCreateLead && !showTrash && (
+            <button
+              onClick={handleOpenAddModal}
+              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition shadow-xs whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Lead</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -850,6 +1101,28 @@ export function LeadsClient({
                 onChange={setSelectedAdminId}
                 onSearchChange={fetchAdmins}
               />
+            </div>
+          )}
+
+          {/* Staff Member Filter for Admin / SubAdmin / SuperAdmin */}
+          {(isSuperAdmin || isAdminOrSubAdmin) && (
+            <div>
+              <select
+                value={staffFilter}
+                onChange={(e) => {
+                  setStaffFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
+                <option value="">All Staff / Team Leads</option>
+                <option value="unassigned">Admin Own / Unassigned</option>
+                {filterStaffOptions.map((st) => (
+                  <option key={st.value} value={st.value}>
+                    {st.label} ({st.subLabel})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
@@ -1065,9 +1338,32 @@ export function LeadsClient({
                     <TableCell className="whitespace-nowrap">{getStatusBadge(lead.status)}</TableCell>
 
                     <TableCell className="text-center">
+                      {showTrash ? (
+                        (canCreateLead || canDeleteLead) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreLead(lead._id)}
+                            disabled={restoringId === lead._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                            title="Restore deleted lead"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{restoringId === lead._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 text-xs select-none">—</span>
+                        )
+                      ) : !canScheduleAppointment &&
+                      !canAssignLead &&
+                      !canEditLead &&
+                      !canViewLead &&
+                      !canDeleteLead ? (
+                        <span className="text-slate-300 text-xs select-none">—</span>
+                      ) : (
                       <div className="flex items-center justify-center gap-1.5">
                         {/* 1. Schedule Appointment / Site Visit (<Calendar />) - Hidden for Completed & Rejected */}
-                        {lead.status !== "Completed" &&
+                        {canScheduleAppointment &&
+                          lead.status !== "Completed" &&
                           lead.status !== "Rejected" &&
                           (lead.appointmentScheduled ? (
                             <span
@@ -1090,8 +1386,8 @@ export function LeadsClient({
                             </button>
                           ))}
 
-                        {/* 2. Assign / Reassign Lead (<UserPlus />) - Hidden for Completed & Rejected */}
-                        {canAssign &&
+                        {/* 2. Assign / Reassign Lead (<UserPlus />) - Only Admin / SubAdmin / SuperAdmin, Hidden for Completed & Rejected */}
+                        {canAssignLead &&
                           lead.status !== "Completed" &&
                           lead.status !== "Rejected" && (
                             <button
@@ -1115,30 +1411,34 @@ export function LeadsClient({
                           )}
 
                         {/* 3. Edit Lead Form (<Edit2 />) */}
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(lead)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition"
-                          title="Edit Lead Details"
-                        >
-                          <Edit2 className="size-4" />
-                        </button>
+                        {canEditLead && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(lead)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition"
+                            title="Edit Lead Details"
+                          >
+                            <Edit2 className="size-4" />
+                          </button>
+                        )}
 
                         {/* 4. Lead 360 Degree Timeline (<History />) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedLeadIdFor360(lead._id);
-                            setIs360ModalOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg text-purple-600 hover:text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition"
-                          title="Open Lead 360° Activity Timeline"
-                        >
-                          <History className="size-4" />
-                        </button>
+                        {canViewLead && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLeadIdFor360(lead._id);
+                              setIs360ModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg text-purple-600 hover:text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition"
+                            title="Open Lead 360° Activity Timeline"
+                          >
+                            <History className="size-4" />
+                          </button>
+                        )}
 
                         {/* 5. Delete Lead Button (<Trash2 />) */}
-                        {(isSuperAdmin || isAdmin) && (
+                        {canDeleteLead && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -1173,6 +1473,7 @@ export function LeadsClient({
                           </button>
                         )}
                       </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -1557,7 +1858,7 @@ export function LeadsClient({
       )}
 
       {/* ASSIGN LEAD MODAL */}
-      {isAssignOpen && selectedLeadForAssign && (
+      {canAssignLead && isAssignOpen && selectedLeadForAssign && (
         <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
           {/* Backdrop */}
           <div
@@ -1673,6 +1974,9 @@ export function LeadsClient({
           setSelectedLeadForAppointment(null);
         }}
         lead={selectedLeadForAppointment}
+        isStaffSelfOnly={!isSuperAdmin && !isAdminOrSubAdmin}
+        currentUserId={currentUser?._id}
+        currentUserName={currentUser?.name}
         onSuccess={() => {
           fetchLeads();
         }}
@@ -1686,6 +1990,25 @@ export function LeadsClient({
           setSelectedLeadIdFor360(null);
         }}
         leadId={selectedLeadIdFor360}
+      />
+
+      {/* BULK IMPORT LEADS MODAL */}
+      {isBulkImportOpen && (
+        <BulkImportLeadsModal
+          isOpen={isBulkImportOpen}
+          onClose={() => setIsBulkImportOpen(false)}
+          onSuccess={() => fetchLeads()}
+          isSuperAdmin={isSuperAdmin}
+          adminOptions={adminOptions}
+          onSearchAdmins={fetchAdmins}
+        />
+      )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
       />
     </div>
   );

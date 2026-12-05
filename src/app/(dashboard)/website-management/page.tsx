@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrWebsitePortals } from "@/services/websiteManagementService";
 import { WebsiteManagementClient } from "./WebsiteManagementClient";
 
@@ -28,6 +29,10 @@ export default async function WebsiteManagementPage({
     redirect("/login");
   }
 
+  if (!hasPermission(authContext.role, "website_cms", "view")) {
+    redirect("/dashboard");
+  }
+
   const resolvedParams = await searchParams;
   const search = resolvedParams.search;
   const page = parseInt(resolvedParams.page || "1", 10);
@@ -48,10 +53,12 @@ export default async function WebsiteManagementPage({
 
   return (
     <div className="space-y-6">
+    <div className="space-y-6 w-full min-w-0">
       <WebsiteManagementClient
         initialData={JSON.parse(JSON.stringify(initialData))}
         roleSlug={authContext.role.slug}
       />
+    </div>
     </div>
   );
 }

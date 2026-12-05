@@ -7,6 +7,7 @@ import { Appointment } from "@/models/Appointment";
 import { ClientConfirmation } from "@/models/ClientConfirmation";
 import { Client } from "@/models/Client";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { hasPermission } from "@/policies/permissionPolicy";
 import mongoose from "mongoose";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,14 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "site_visits", "view") &&
+      !hasPermission(authContext.role, "follow_ups", "view") &&
+      !hasPermission(authContext.role, "leads", "view")
+    ) {
+      return errorResponse("Forbidden: Insufficient permissions", 403);
     }
 
     await connectToDatabase();

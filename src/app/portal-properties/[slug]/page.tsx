@@ -1,15 +1,29 @@
 import React from "react";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { getPublicPropertyBySlug, resolveAdminByHostOrSlug } from "@/services/publicPortalService";
 import { isPlatformHost, normalizeHostname } from "@/lib/domains/normalize";
+import {
+  buildPortalMetadata,
+  buildRealEstateListingJsonLd,
+  resolvePortalTenant,
+  serializeJsonLd,
+} from "@/lib/seo/portalMetadata";
 import { PropertyDetailInquiryForm } from "@/components/property/PropertyDetailInquiryForm";
 import { InteractiveFloorMapViewer } from "@/components/property/InteractiveFloorMapViewer";
 import { PropertyOverviewSpecs } from "@/components/property/PropertyOverviewSpecs";
+import { SocialMediaShowcase } from "@/components/portal/SocialMediaShowcase";
+import { GalleryImageSlider } from "@/components/portal/GalleryImageSlider";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
-import { formatPrice, formatFloorOrdinal } from "@/lib/portalUtils";
+import {
+  formatPropertyListingPrice,
+  formatFloorOrdinal,
+} from "@/lib/portalUtils";
+import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 import { MapPin, ShieldCheck, Check, ArrowLeft, Building, Navigation, ExternalLink } from "lucide-react";
 
 interface PublicPropertyDetailPageProps {
@@ -22,36 +36,51 @@ interface PublicPropertyDetailPageProps {
   }>;
 }
 
-export async function generateMetadata({ params }: PublicPropertyDetailPageProps) {
+export async function generateMetadata({
+  params,
+  searchParams,
+}: PublicPropertyDetailPageProps): Promise<Metadata> {
   const resolvedParams = await params;
-  const headerList = await headers();
-  const rawHost = (
-    headerList.get("x-forwarded-host") ||
-    headerList.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    .trim();
-  const normalizedHost = normalizeHostname(rawHost);
-  const isCustomDomain = Boolean(normalizedHost && !isPlatformHost(normalizedHost));
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const tenant = await resolvePortalTenant(resolvedSearchParams);
 
-  let scopedAdminId: string | undefined;
-  if (isCustomDomain) {
-    const tenantFromHost = await resolveAdminByHostOrSlug(normalizedHost);
-    if (!tenantFromHost) {
-      return { title: "Property Not Found" };
-    }
-    scopedAdminId = tenantFromHost.adminId;
+  if (tenant.isCustomDomain && !tenant.agencyBranding) {
+    return { title: "Property Not Found" };
   }
 
-  const property = await getPublicPropertyBySlug(resolvedParams.slug, scopedAdminId);
+  const property = await getPublicPropertyBySlug(
+    resolvedParams.slug,
+    tenant.isCustomDomain ? tenant.agencyBranding?.adminId : undefined,
+  );
   if (!property) {
     return { title: "Property Not Found" };
   }
-  return {
-    title: `${property.title} | ${property.location.city}`,
-    description: `${property.propertyType} for ${property.transactionType} in ${property.location.city}. Verified listing dossier.`,
-  };
+
+  let effectiveBranding = tenant.agencyBranding;
+  if (!effectiveBranding) {
+    const fallbackKey = property.agency?.agencySlug || property.agency?.adminId;
+    if (fallbackKey) {
+      effectiveBranding = await resolveAdminByHostOrSlug(fallbackKey);
+    }
+  }
+
+  const propertyImages = [
+    ...(property.media?.featuredImage ? [property.media.featuredImage] : []),
+    ...(Array.isArray(property.media?.images) ? property.media.images : []),
+  ].filter(Boolean);
+
+  return buildPortalMetadata({
+    pageType: "property-detail",
+    agencyBranding: effectiveBranding,
+    origin: tenant.origin,
+    pathname: `/portal-properties/${property.slug}`,
+    isCustomDomain: tenant.isCustomDomain,
+    overrides: {
+      title: `${property.title} | ${property.location.city}`,
+      description: `${property.propertyType} for ${property.transactionType} in ${property.location.city}. Verified listing dossier.`,
+      images: propertyImages,
+    },
+  });
 }
 
 export default async function PublicPropertyDetailPage({
@@ -113,10 +142,11 @@ export default async function PublicPropertyDetailPage({
     ? `/portal-properties?adminId=${targetAdminId}`
     : "/portal-properties";
 
-  const displayPrice =
-    property.transactionType === "Rent" && property.pricing?.monthlyRent
-      ? `₹ ${property.pricing.monthlyRent.toLocaleString("en-IN")} / month`
-      : formatPrice(property.pricing?.price);
+  const displayPrice = formatPropertyListingPrice({
+    transactionType: property.transactionType,
+    pricing: property.pricing,
+    areaUnit: property.areaDetails?.areaUnit,
+  });
 
   const mainImage =
     property.media.featuredImage ||
@@ -200,7 +230,28 @@ export default async function PublicPropertyDetailPage({
     ? `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`
     : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddress || property.location?.city || property.title)}`;
 
-  const floorPlanSectionNumber = property.amenities && property.amenities.length > 0 ? "04" : "03";
+  const hideResidentialSpecs = shouldHideResidentialSpecsSection(
+    property.propertyType,
+  );
+  const showAmenitiesSection =
+    !hideResidentialSpecs &&
+    Boolean(property.amenities && property.amenities.length > 0);
+  const floorPlanSectionNumber = showAmenitiesSection ? "04" : "03";
+
+  const proto =
+    (headerList.get("x-forwarded-proto") || "").split(",")[0].trim() ||
+    (normalizedHost === "localhost" || normalizedHost === "127.0.0.1"
+      ? "http"
+      : "https");
+  const pageUrl = rawHost
+    ? `${proto}://${rawHost}/portal-properties/${property.slug}`
+    : undefined;
+  const jsonLd = buildRealEstateListingJsonLd({
+    kind: "property",
+    item: property,
+    agencyBranding,
+    url: pageUrl,
+  });
 
   return (
     <div
@@ -222,8 +273,14 @@ export default async function PublicPropertyDetailPage({
         } as React.CSSProperties
       }
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
       <PublicHeader
         agencyName={agencyBranding?.agencyName || property.agency?.agencyName}
+        agencySlug={agencySlug || undefined}
+        adminId={targetAdminId}
         settings={agencyBranding?.settings}
         isCustomDomain={isCustomDomain}
       />
@@ -308,37 +365,13 @@ export default async function PublicPropertyDetailPage({
                 </div>
               </div>
 
-              {/* Gallery with main image plus thumbnail strip */}
-              {mainImage && (
-                <div className="bg-card-white border border-line p-4 space-y-3">
-                  <div className="aspect-[16/9] w-full bg-paper border border-line overflow-hidden relative">
-                    <img
-                      src={mainImage}
-                      alt={property.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute top-2 left-2 px-2 py-0.5 bg-ink-green text-paper text-[10px] font-bold uppercase tracking-wider border border-brass">
-                      Featured View
-                    </div>
-                  </div>
-
-                  {uniqueImages.length > 1 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {uniqueImages.map((imgUrl, i) => (
-                        <div
-                          key={i}
-                          className="shrink-0 size-16 border border-line overflow-hidden bg-paper"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Gallery photo ${i + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {/* Gallery with interactive left/right slider, fullscreen preview & thumbnail strip */}
+              {uniqueImages.length > 0 && (
+                <GalleryImageSlider
+                  images={uniqueImages}
+                  title={property.title}
+                  badgeText="Featured View"
+                />
               )}
 
               {/* Specs as a ruled grid (PropertyOverviewSpecs) */}
@@ -358,6 +391,12 @@ export default async function PublicPropertyDetailPage({
                   totalFloors={property.residentialSpecs?.totalFloors}
                   propertyType={property.propertyType}
                   propertyCategory={property.propertyCategory}
+                  officeNumber={
+                    agencyBranding?.settings?.contact?.phone ||
+                    property.agency?.phone ||
+                    agencyBranding?.settings?.contact?.alternatePhone ||
+                    undefined
+                  }
                 />
               </div>
 
@@ -374,8 +413,31 @@ export default async function PublicPropertyDetailPage({
                 </div>
               </div>
 
+              {(() => {
+                const socialUrls = normalizeSocialMediaUrls(
+                  property.media?.socialMediaUrls,
+                  property.media?.socialMediaUrl,
+                );
+                if (socialUrls.length === 0) return null;
+                return (
+                  <SocialMediaShowcase
+                    compactSingle={socialUrls.length === 1}
+                    heading="Property Walkthroughs &amp; Social Highlights"
+                    items={socialUrls.map((url, idx) => ({
+                      id: `${property.id}-social-${idx}`,
+                      title: property.title,
+                      subtitle: `${property.location.city} • ${property.propertyType.replace(/_/g, " ")}`,
+                      socialMediaUrl: url,
+                      fallbackImageUrl:
+                        property.media.featuredImage || property.media.images?.[0],
+                    }))}
+                    channelUrl={agencyBranding?.settings?.socialLinks?.youtube}
+                  />
+                );
+              })()}
+
               {/* Amenities as square outlined chips with check icon */}
-              {property.amenities && property.amenities.length > 0 && (
+              {showAmenitiesSection && (
                 <div className="bg-card-white border border-line p-6 space-y-4">
                   <span className="text-xs font-bold uppercase tracking-[0.14em] text-brass block">
                     03 &mdash; Sanctioned Amenities
@@ -405,6 +467,7 @@ export default async function PublicPropertyDetailPage({
                 propertyTitle={property.title}
                 propertyCode={property.propertyId}
                 adminId={targetAdminId}
+                brochureUrl={property.media?.brochureUrl}
               />
 
               {/* Geographic Location & Embedded Google Map in Sidebar */}
@@ -529,7 +592,10 @@ export default async function PublicPropertyDetailPage({
 
       <PublicFooter
         agencyName={agencyBranding?.agencyName || property.agency?.agencyName}
+        agencySlug={agencySlug || undefined}
+        adminId={targetAdminId}
         settings={agencyBranding?.settings}
+        isCustomDomain={isCustomDomain}
       />
     </div>
   );

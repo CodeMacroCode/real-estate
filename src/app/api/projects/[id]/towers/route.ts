@@ -6,6 +6,7 @@ import { Project } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,10 @@ export async function POST(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "edit")) {
+      return errorResponse("Forbidden: You lack permission to manage project towers", 403);
     }
 
     const { id } = await params;
@@ -101,6 +106,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "edit")) {
+      return errorResponse("Forbidden: You lack permission to manage project towers", 403);
     }
 
     const { id } = await params;

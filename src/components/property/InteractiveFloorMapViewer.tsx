@@ -1,14 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Layers,
   MapPin,
   CheckCircle2,
   Building,
   Info,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  X,
 } from "lucide-react";
 import { formatFloorOrdinal } from "@/lib/portalUtils";
+import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 
 export interface FloorPlanHotspot {
   id?: string;
@@ -73,6 +78,32 @@ export function InteractiveFloorMapViewer({
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedHotspot, setSelectedHotspot] = useState<FloorPlanHotspot | null>(null);
   const [activeThumbnailIndex, setActiveThumbnailIndex] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const safeFloor = floorPlans?.[activeFloorIndex] || floorPlans?.[0];
+  const thumbCount = safeFloor ? 1 + propertyImages.length : 0;
+  const hideResidentialSpecs = shouldHideResidentialSpecsSection(propertyType);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsFullscreen(false);
+      } else if (e.key === "ArrowLeft" && thumbCount > 1) {
+        setActiveThumbnailIndex((prev) => {
+          const cur = prev ?? 0;
+          return cur === 0 ? thumbCount - 1 : cur - 1;
+        });
+      } else if (e.key === "ArrowRight" && thumbCount > 1) {
+        setActiveThumbnailIndex((prev) => {
+          const cur = prev ?? 0;
+          return cur === thumbCount - 1 ? 0 : cur + 1;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen, thumbCount]);
 
   if (!floorPlans || floorPlans.length === 0) {
     return null;
@@ -84,9 +115,43 @@ export function InteractiveFloorMapViewer({
   );
 
   const allThumbnails = [
-    { type: "map", url: currentFloor.planImageUrl, label: currentFloor.floorName },
-    ...propertyImages.map((img, i) => ({ type: "photo", url: img, label: `Photo ${i + 1}` })),
+    ...(currentFloor.planImageUrl?.trim()
+      ? [
+          {
+            type: "map",
+            url: currentFloor.planImageUrl.trim(),
+            label: currentFloor.floorName,
+          },
+        ]
+      : []),
+    ...propertyImages
+      .filter((img) => Boolean(img && img.trim()))
+      .map((img, i) => ({
+        type: "photo",
+        url: img.trim(),
+        label: `Photo ${i + 1}`,
+      })),
   ];
+
+  const effectiveThumbIndex =
+    activeThumbnailIndex !== null && allThumbnails[activeThumbnailIndex]
+      ? activeThumbnailIndex
+      : 0;
+  const activeDisplayUrl = allThumbnails[effectiveThumbIndex]?.url || "";
+
+  const handlePrevSlide = () => {
+    setActiveThumbnailIndex((prev) => {
+      const cur = prev ?? 0;
+      return cur === 0 ? allThumbnails.length - 1 : cur - 1;
+    });
+  };
+
+  const handleNextSlide = () => {
+    setActiveThumbnailIndex((prev) => {
+      const cur = prev ?? 0;
+      return cur === allThumbnails.length - 1 ? 0 : cur + 1;
+    });
+  };
 
   return (
     <div
@@ -206,19 +271,19 @@ export function InteractiveFloorMapViewer({
                     <dd className="font-bold text-ink mt-0.5">{propertyType}</dd>
                   </div>
                 )}
-                {bedrooms !== undefined && bedrooms !== null && (
+                {!hideResidentialSpecs && bedrooms !== undefined && bedrooms !== null && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Bedrooms</dt>
                     <dd className="font-bold text-ink mt-0.5">{bedrooms} BHK</dd>
                   </div>
                 )}
-                {bathrooms !== undefined && bathrooms !== null && (
+                {!hideResidentialSpecs && bathrooms !== undefined && bathrooms !== null && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Bathrooms</dt>
                     <dd className="font-bold text-ink mt-0.5">{bathrooms} Baths</dd>
                   </div>
                 )}
-                {furnishing && (
+                {!hideResidentialSpecs && furnishing && (
                   <div className="bg-card-white p-2.5 border border-line">
                     <dt className="text-muted-ink text-[10px] uppercase font-semibold">Furnishing</dt>
                     <dd className="font-bold text-ink mt-0.5">{furnishing}</dd>
@@ -234,34 +299,36 @@ export function InteractiveFloorMapViewer({
             </div>
 
             {/* Features & Amenities */}
-            <div>
-              <h4 className="text-[11px] font-bold text-ink uppercase tracking-wider mb-2.5 pb-1 border-b border-line">
-                Features &amp; Amenities
-              </h4>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(amenities.length > 0
-                  ? amenities.slice(0, 10)
-                  : [
-                      "Balcony",
-                      "Air Conditioning",
-                      "Power Backup",
-                      "Living Room",
-                      "Dining Area",
-                      "Spacious Wardrobes",
-                      "Private Parking",
-                      "24/7 Security",
-                    ]
-                ).map((feat, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-2 text-xs font-medium text-ink bg-card-white px-2.5 py-1.5 border border-line"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-brass shrink-0" strokeWidth={1.5} />
-                    <span className="truncate">{feat}</span>
-                  </div>
-                ))}
+            {!hideResidentialSpecs && (
+              <div>
+                <h4 className="text-[11px] font-bold text-ink uppercase tracking-wider mb-2.5 pb-1 border-b border-line">
+                  Features &amp; Amenities
+                </h4>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(amenities.length > 0
+                    ? amenities.slice(0, 10)
+                    : [
+                        "Balcony",
+                        "Air Conditioning",
+                        "Power Backup",
+                        "Living Room",
+                        "Dining Area",
+                        "Spacious Wardrobes",
+                        "Private Parking",
+                        "24/7 Security",
+                      ]
+                  ).map((feat, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-2 text-xs font-medium text-ink bg-card-white px-2.5 py-1.5 border border-line"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-brass shrink-0" strokeWidth={1.5} />
+                      <span className="truncate">{feat}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -271,18 +338,58 @@ export function InteractiveFloorMapViewer({
             {/* Blueprint border canvas */}
             <div className="absolute inset-0 pointer-events-none border border-line" />
 
-            <img
-              src={
-                activeThumbnailIndex !== null && allThumbnails[activeThumbnailIndex]
-                  ? allThumbnails[activeThumbnailIndex].url
-                  : currentFloor.planImageUrl
-              }
-              alt={currentFloor.floorName}
-              className="w-full h-full object-contain select-none p-4 relative z-10"
-            />
+            {activeDisplayUrl ? (
+              <>
+                <img
+                  src={activeDisplayUrl}
+                  alt={currentFloor.floorName}
+                  onClick={() => setIsFullscreen(true)}
+                  className="w-full h-full object-contain select-none p-4 relative z-10 cursor-zoom-in"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(true)}
+                  aria-label="Open fullscreen blueprint preview"
+                  title="Full Screen Preview"
+                  className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 border border-white/20 transition cursor-pointer"
+                >
+                  <Maximize2 className="size-3.5" />
+                  <span>Full Screen</span>
+                </button>
+              </>
+            ) : (
+              <div className="p-8 text-center text-muted-ink relative z-10 flex flex-col items-center justify-center gap-2">
+                <Building className="size-10 text-brass/70" strokeWidth={1.5} />
+                <p className="text-xs font-semibold text-ink-green">
+                  No blueprint or property image uploaded
+                </p>
+              </div>
+            )}
+
+            {allThumbnails.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePrevSlide}
+                  aria-label="Previous blueprint image"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center shadow-lg border border-white/20 transition cursor-pointer"
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextSlide}
+                  aria-label="Next blueprint image"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center shadow-lg border border-white/20 transition cursor-pointer"
+                >
+                  <ChevronRight className="size-5" />
+                </button>
+              </>
+            )}
 
             {/* Blueprint watermark */}
-            <div className="absolute bottom-2 right-2 z-10 px-2 py-0.5 bg-ink-green text-brass text-[9px] font-mono uppercase tracking-widest border border-brass">
+            <div className="absolute bottom-2 right-2 z-10 px-2 py-0.5 bg-ink-green text-brass text-[9px] font-mono uppercase tracking-widest border border-brass pointer-events-none">
               Blueprint Scale 1:100
             </div>
           </div>
@@ -328,6 +435,92 @@ export function InteractiveFloorMapViewer({
           )}
         </div>
       </div>
+
+      {/* Full-Screen Blueprint Lightbox */}
+      {isFullscreen && (
+        <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 sm:p-6">
+          <div className="flex items-center justify-between gap-4 text-white">
+            <div className="text-sm font-semibold truncate">
+              {defaultPropertyTitle} &mdash; {currentFloor.floorName}
+              {allThumbnails.length > 1 && (
+                <span className="ml-2 text-xs text-white/70 font-normal">
+                  ({effectiveThumbIndex + 1} / {allThumbnails.length})
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              aria-label="Close fullscreen blueprint preview"
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+
+          <div
+            className="relative flex-1 flex items-center justify-center my-4 min-h-0"
+            onClick={() => setIsFullscreen(false)}
+          >
+            <img
+              src={activeDisplayUrl}
+              alt={`${currentFloor.floorName} - Fullscreen`}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-full object-contain rounded-lg shadow-2xl bg-white/5"
+            />
+
+            {allThumbnails.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePrevSlide();
+                  }}
+                  aria-label="Previous fullscreen blueprint"
+                  className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center border border-white/25 transition cursor-pointer"
+                >
+                  <ChevronLeft className="size-6" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNextSlide();
+                  }}
+                  aria-label="Next fullscreen blueprint"
+                  className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center border border-white/25 transition cursor-pointer"
+                >
+                  <ChevronRight className="size-6" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {allThumbnails.length > 1 && (
+            <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1">
+              {allThumbnails.map((thumb, idx) => (
+                <button
+                  key={`fs-fp-${idx}`}
+                  type="button"
+                  onClick={() => setActiveThumbnailIndex(idx)}
+                  className={`shrink-0 size-14 rounded overflow-hidden border-2 transition cursor-pointer ${
+                    idx === effectiveThumbIndex
+                      ? "border-amber-400 opacity-100"
+                      : "border-white/20 opacity-60 hover:opacity-100"
+                  }`}
+                >
+                  <img
+                    src={thumb.url}
+                    alt={thumb.label}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

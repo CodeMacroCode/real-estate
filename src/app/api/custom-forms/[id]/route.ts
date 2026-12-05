@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import {
   CustomForm,
@@ -20,6 +21,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "campaigns_lead_sources", "view")) {
+      return errorResponse("Forbidden: You lack permission to view custom forms", 403);
     }
 
     await connectToDatabase();
@@ -44,6 +49,10 @@ export async function PUT(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "campaigns_lead_sources", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit custom forms", 403);
     }
 
     if (authContext.role?.slug !== "super_admin") {
@@ -131,6 +140,10 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "campaigns_lead_sources", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete custom forms", 403);
+    }
+
     if (authContext.role?.slug !== "super_admin") {
       return errorResponse("Only Super Admin can delete form schemas", 403);
     }
@@ -155,7 +168,17 @@ export async function DELETE(
       );
     }
 
-    await CustomForm.findByIdAndDelete(id);
+    await CustomForm.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          isActive: false,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import {
   verifySessionToken,
   setSessionCookie,
+  clearSessionCookie,
   clearImpersonatorCookie,
   IMPERSONATOR_COOKIE_NAME,
 } from '@/lib/auth/session';
@@ -21,7 +22,13 @@ export async function POST(req: NextRequest) {
     // Verify original Super Admin token
     const superAdminContext = await verifySessionToken(originalToken);
     if (!superAdminContext || superAdminContext.role.slug !== 'super_admin') {
-      return errorResponse('Invalid or expired Super Administrator session token', 401);
+      const response = errorResponse(
+        'Invalid or expired Super Administrator session token',
+        401,
+      );
+      clearSessionCookie(response);
+      clearImpersonatorCookie(response);
+      return response;
     }
 
     const ipAddress = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '';

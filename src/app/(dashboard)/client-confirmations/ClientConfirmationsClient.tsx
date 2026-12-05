@@ -1,0 +1,955 @@
+"use client";
+
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import {
+  CheckCircle,
+  Search,
+  Plus,
+  RefreshCw,
+  AlertCircle,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  TrendingUp,
+  XCircle,
+  Phone,
+  Mail,
+  Copy,
+  MessageSquare,
+  Receipt,
+  History,
+  RotateCcw,
+} from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
+import { Spinner } from "@/components/ui/Spinner";
+import {
+  SearchableSelect,
+  SearchableSelectOption,
+} from "@/components/ui/SearchableSelect";
+import Lead360Modal from "@/components/Lead360Modal";
+import {
+  ExportReportFormat,
+  ExportReportMenu,
+} from "@/components/ui/ExportReportMenu";
+import { exportClientConfirmationsReport } from "@/lib/export/clientConfirmationReportExport";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { toast } from "sonner";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableHead,
+  TableRow,
+  TableCell,
+} from "@/components/ui/table";
+import { DateRangeFilter } from "@/app/componets/ui/DateRangeFilter";
+
+interface ClientConfirmationItem {
+  _id: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  deliveryOrSiteAddress?: string;
+  clientConfirmation: "YES" | "NO";
+  clientFeedback?: string;
+  agreedDeliveryDate?: string;
+  followUpDate?: string;
+  rejectionReason?: string;
+  quotationAmount?: number;
+  quotationNumber?: string;
+  invoiceUrl?: string;
+  appointmentId?: {
+    _id: string;
+    agenda: string;
+    meetingDate: string;
+    quotationTitle?: string;
+    quotationUrl?: string;
+  };
+  leadId?: { _id: string; leadTitle: string };
+  createdAt: string;
+}
+
+export default function ClientConfirmationsPage() {
+  const { role } = useAuth();
+  const canCreateConfirmation = hasPermission(role, "bookings_transactions", "create");
+  const canDeleteConfirmation = hasPermission(role, "bookings_transactions", "delete");
+  const canExportConfirmation = hasPermission(role, "bookings_transactions", "export");
+
+  const [confirmations, setConfirmations] = useState<ClientConfirmationItem[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(true);
+  const [exportingFormat, setExportingFormat] =
+    useState<ExportReportFormat | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Filter & Search
+  const [outcomeFilter, setOutcomeFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [dateRange, setDateRange] = useState<{
+    start: Date | null;
+    end: Date | null;
+    startStr?: string;
+    endStr?: string;
+  }>({ start: null, end: null });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  // Modals
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [appointmentOptions, setAppointmentOptions] = useState<
+    SearchableSelectOption[]
+  >([]);
+
+  // 360 Degree Timeline Modal
+  const [selectedLeadIdFor360, setSelectedLeadIdFor360] = useState<
+    string | null
+  >(null);
+  const [is360Open, setIs360Open] = useState(false);
+
+  // Log Form State
+  const [formData, setFormData] = useState({
+    appointmentId: "",
+    clientConfirmation: "YES" as "YES" | "NO",
+    clientFeedback: "",
+    agreedDeliveryDate: "",
+    rejectionReason: "",
+    quotationAmount: "",
+    quotationNumber: "",
+    deliveryOrSiteAddress: "",
+  });
+
+  const fetchConfirmations = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (
+        dateRange.startStr ||
+        (dateRange.start && !isNaN(dateRange.start.getTime()))
+      ) {
+        params.append(
+          "startDate",
+          dateRange.startStr || dateRange.start!.toISOString(),
+        );
+      }
+      if (
+        dateRange.endStr ||
+        (dateRange.end && !isNaN(dateRange.end.getTime()))
+      ) {
+        params.append(
+          "endDate",
+          dateRange.endStr || dateRange.end!.toISOString(),
+        );
+      }
+
+      if (showTrash) {
+        params.append("deleted", "true");
+      }
+
+      const url = params.toString()
+        ? `/api/client-confirmations?${params.toString()}`
+        : "/api/client-confirmations";
+
+      const res = await fetch(url);
+      const json = await res.json();
+      if (json.success) {
+        const onlyConfirmAndReject = (json.data || []).filter(
+          (item: ClientConfirmationItem) =>
+            item.clientConfirmation === "YES" || item.clientConfirmation === "NO",
+        );
+        setConfirmations(onlyConfirmAndReject);
+      } else {
+        setError(json.error || "Failed to load client confirmations");
+      }
+    } catch (err: any) {
+      setError(err.message || "Error connecting to server");
+    } finally {
+      setLoading(false);
+    }
+  }, [dateRange, showTrash]);
+
+  const handleRestoreConfirmation = async (id: string) => {
+    setRestoringId(id);
+    try {
+      const res = await fetch(`/api/client-confirmations/${id}/restore`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore confirmation");
+      }
+      toast.success("Confirmation restored successfully");
+      await fetchConfirmations();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring confirmation");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const fetchAppointments = useCallback(async (query: string = "") => {
+    try {
+      const res = await fetch(
+        `/api/appointments?status=Scheduled&search=${encodeURIComponent(query)}&limit=30`,
+      );
+      const json = await res.json();
+      if (json.success && json.data) {
+        setAppointmentOptions(
+          json.data.map((apt: any) => ({
+            value: apt._id,
+            label: `${apt.clientName} - ${new Date(apt.meetingDate).toLocaleDateString()}`,
+            subLabel: `${apt.agenda} • ${apt.clientPhone}`,
+          })),
+        );
+      }
+    } catch (err) {
+      console.error("Failed to load appointments", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchConfirmations();
+  }, [fetchConfirmations]);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchAppointments();
+    }
+  }, [isOpen, fetchAppointments]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.appointmentId) {
+      toast.error("Please select an appointment");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/client-confirmations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+
+      const json = await res.json();
+      if (!res.ok)
+        throw new Error(
+          json.message || json.error || "Failed to record outcome",
+        );
+
+      toast.success("Client decision logged successfully!");
+      setIsOpen(false);
+      setFormData({
+        appointmentId: "",
+        clientConfirmation: "YES",
+        clientFeedback: "",
+        agreedDeliveryDate: "",
+        rejectionReason: "",
+        quotationAmount: "",
+        quotationNumber: "",
+        deliveryOrSiteAddress: "",
+      });
+      fetchConfirmations();
+    } catch (err: any) {
+      toast.error(err.message || "Error saving confirmation");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopy = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`Copied ${label} to clipboard!`);
+  };
+
+  const filteredConfirmations = useMemo(() => {
+    return confirmations.filter((item) => {
+      const matchesOutcome =
+        !outcomeFilter || item.clientConfirmation === outcomeFilter;
+      const matchesSearch =
+        !search ||
+        item.clientName.toLowerCase().includes(search.toLowerCase()) ||
+        item.clientPhone.includes(search) ||
+        (item.clientEmail &&
+          item.clientEmail.toLowerCase().includes(search.toLowerCase()));
+      return matchesOutcome && matchesSearch;
+    });
+  }, [confirmations, outcomeFilter, search]);
+
+  const handleExportReport = (format: ExportReportFormat) => {
+    if (exportingFormat) return;
+    if (filteredConfirmations.length === 0) {
+      toast.error("No confirmations match the current filters to export");
+      return;
+    }
+
+    setExportingFormat(format);
+    try {
+      const activeFilters = [
+        outcomeFilter
+          ? `Outcome: ${outcomeFilter === "YES" ? "Confirmed" : "Rejected"}`
+          : "",
+        search.trim() ? `Search: "${search.trim()}"` : "",
+        dateRange.startStr || dateRange.endStr
+          ? `Date: ${dateRange.startStr || "..."} to ${dateRange.endStr || "..."}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      exportClientConfirmationsReport(format, filteredConfirmations, {
+        filterSummary: activeFilters || "All Decisions",
+      });
+
+      const label =
+        format === "csv" ? "CSV" : format === "excel" ? "Excel" : "PDF";
+      toast.success(
+        `Exported ${filteredConfirmations.length} decision(s) to ${label} successfully!`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to export confirmations report",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const totalPages = Math.ceil(filteredConfirmations.length / pageSize) || 1;
+  const paginatedConfirmations = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredConfirmations.slice(start, start + pageSize);
+  }, [filteredConfirmations, page, pageSize]);
+
+  const getOutcomeBadge = (outcome: "YES" | "NO") => {
+    if (outcome === "YES") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Confirmed (YES)</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
+        <XCircle className="w-3.5 h-3.5 text-rose-600" />
+        <span>Rejected (NO)</span>
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
+            <CheckCircle className="w-7 h-7 text-emerald-600" />
+            <span>Client Confirmation Hub</span>
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Post-meeting outcome gate: review confirmed and rejected client
+            decisions, bind proposals, and graduate clients.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+            className="h-9 px-3 text-xs"
+          />
+
+          {canExportConfirmation && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={loading}
+            />
+          )}
+
+          <button
+            onClick={() => fetchConfirmations()}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition shadow-xs"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            />
+            <span>Refresh</span>
+          </button>
+
+          {canCreateConfirmation && !showTrash && (
+            <button
+              onClick={() => setIsOpen(true)}
+              className="flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition shadow-xs whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Log Outcome</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Outcome Filter Pills */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setOutcomeFilter("");
+            setPage(1);
+          }}
+          className={`p-3 rounded-xl border text-left transition ${
+            outcomeFilter === ""
+              ? "border-blue-500 bg-blue-50/80 ring-2 ring-blue-500/20"
+              : "border-slate-200 bg-white hover:border-slate-300"
+          }`}
+        >
+          <div className="text-[10px] font-bold text-slate-400 uppercase">
+            Total Decisions
+          </div>
+          <div className="text-xl font-bold text-slate-900 mt-1">
+            {confirmations.length}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOutcomeFilter("YES");
+            setPage(1);
+          }}
+          className={`p-3 rounded-xl border text-left transition ${
+            outcomeFilter === "YES"
+              ? "border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-500/20"
+              : "border-slate-200 bg-white hover:border-slate-300"
+          }`}
+        >
+          <div className="text-[10px] font-bold text-slate-400 uppercase">
+            Confirmed (YES)
+          </div>
+          <div className="text-xl font-bold text-emerald-600 mt-1">
+            {confirmations.filter((c) => c.clientConfirmation === "YES").length}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOutcomeFilter("NO");
+            setPage(1);
+          }}
+          className={`p-3 rounded-xl border text-left transition ${
+            outcomeFilter === "NO"
+              ? "border-rose-500 bg-rose-50/80 ring-2 ring-rose-500/20"
+              : "border-slate-200 bg-white hover:border-slate-300"
+          }`}
+        >
+          <div className="text-[10px] font-bold text-slate-400 uppercase">
+            Rejected (NO)
+          </div>
+          <div className="text-xl font-bold text-rose-600 mt-1">
+            {confirmations.filter((c) => c.clientConfirmation === "NO").length}
+          </div>
+        </button>
+      </div>
+
+      {/* Search and Filters Toolbar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search confirmations by client name, phone, or email..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="w-full pl-9 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
+          />
+        </div>
+
+        <div className="w-full sm:w-auto min-w-[200px]">
+          <DateRangeFilter
+            placeholder="Filter by decision date..."
+            className="w-full"
+            onDateRangeChange={(start, end, startStr, endStr) => {
+              setDateRange({ start, end, startStr, endStr });
+              setPage(1);
+            }}
+          />
+        </div>
+      </div>
+
+      {/* CONFIRMATION TABLE */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        {loading ? (
+          <div className="flex items-center justify-center py-20">
+            <Spinner className="w-8 h-8 text-emerald-600" />
+          </div>
+        ) : error ? (
+          <div className="p-6 text-center text-rose-600 flex items-center justify-center gap-2">
+            <AlertCircle className="w-5 h-5" />
+            <span>{error}</span>
+          </div>
+        ) : filteredConfirmations.length === 0 ? (
+          <div className="py-16 text-center">
+            <CheckCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <h3 className="text-base font-semibold text-slate-800">
+              No Confirmations Recorded
+            </h3>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
+              Complete a client meeting and record a confirmed (YES) or
+              rejected (NO) outcome to view records here.
+            </p>
+          </div>
+        ) : (
+          <div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[240px]">
+                    Client &amp; Contact
+                  </TableHead>
+                  <TableHead className="w-[140px]">Outcome</TableHead>
+                  <TableHead className="w-[180px]">
+                    Quote / Deal Value
+                  </TableHead>
+                  <TableHead className="w-[180px]">
+                    Next Step / Handover
+                  </TableHead>
+                  <TableHead className="w-[200px]">Notes</TableHead>
+                  <TableHead className="text-center"> Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {paginatedConfirmations.map((item) => (
+                  <TableRow key={item._id}>
+                    {/* Client & In-cell Outreach */}
+                    <TableCell>
+                      <div className="font-bold text-slate-900">
+                        {item.clientName}
+                      </div>
+                      {/* Phone with WhatsApp and Copy */}
+                      <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5">
+                        <Phone className="w-3 h-3 text-slate-400" />
+                        <span>{item.clientPhone}</span>
+                        <a
+                          href={`https://wa.me/${item.clientPhone.replace(/[^0-9]/g, "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-0.5 text-emerald-600 hover:bg-emerald-50 rounded"
+                          title="WhatsApp direct ping"
+                        >
+                          <MessageSquare className="size-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(item.clientPhone, "phone number")
+                          }
+                          className="p-0.5 text-slate-400 hover:text-slate-600 rounded"
+                          title="Copy phone"
+                        >
+                          <Copy className="size-3" />
+                        </button>
+                      </div>
+                      {/* Email with 1-Click Gmail and Copy */}
+                      {item.clientEmail && (
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                          <Mail className="w-3 h-3 text-slate-400" />
+                          <span>{item.clientEmail}</span>
+                          <a
+                            href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(item.clientEmail)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-0.5 text-red-500 hover:bg-red-50 rounded"
+                            title="Compose in Gmail"
+                          >
+                            <Mail className="size-3" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(item.clientEmail!, "email address")
+                            }
+                            className="p-0.5 text-slate-400 hover:text-slate-600 rounded"
+                            title="Copy email"
+                          >
+                            <Copy className="size-3" />
+                          </button>
+                        </div>
+                      )}
+                    </TableCell>
+
+                    {/* Outcome */}
+                    <TableCell>
+                      {getOutcomeBadge(item.clientConfirmation)}
+                    </TableCell>
+
+                    {/* Commercials / Quote */}
+                    <TableCell>
+                      {item.quotationAmount ? (
+                        <div className="text-xs font-bold text-slate-900">
+                          ₹{item.quotationAmount.toLocaleString("en-IN")}
+                          {item.quotationNumber && (
+                            <span className="block text-[10px] font-normal text-slate-400">
+                              Ref #{item.quotationNumber}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          No quotation
+                        </span>
+                      )}
+                    </TableCell>
+
+                    {/* Next step / Handover */}
+                    <TableCell>
+                      {item.clientConfirmation === "YES" &&
+                        item.agreedDeliveryDate && (
+                          <div className="text-xs text-emerald-800 font-semibold">
+                            Handover:{" "}
+                            {new Date(
+                              item.agreedDeliveryDate,
+                            ).toLocaleDateString()}
+                          </div>
+                        )}
+                      {item.clientConfirmation === "NO" &&
+                        item.rejectionReason && (
+                          <div className="text-xs text-rose-700 italic">
+                            Rejected: {item.rejectionReason}
+                          </div>
+                        )}
+                    </TableCell>
+
+                    {/* Notes */}
+                    <TableCell>
+                      <span className="text-xs text-slate-600 line-clamp-2">
+                        {item.clientFeedback || "No feedback logged."}
+                      </span>
+                    </TableCell>
+
+                    {/* ROW ACTIONS (Quotation, Invoice, 360, Edit, Delete) */}
+                    <TableCell className="text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        {showTrash ? (
+                          (canCreateConfirmation || canDeleteConfirmation) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreConfirmation(item._id)}
+                              disabled={restoringId === item._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                              title="Restore deleted confirmation"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>{restoringId === item._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : (
+                        <>
+                        {/* 1. Lead 360 Activity Timeline (<History />) */}
+                        {item.leadId?._id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLeadIdFor360(item.leadId!._id);
+                              setIs360Open(true);
+                            }}
+                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition"
+                            title="Open Lead 360° Activity Timeline"
+                          >
+                            <History className="size-4" />
+                          </button>
+                        )}
+
+                        {/* 2. Invoice Link (Strictly when YES and invoice exists) */}
+                        {item.clientConfirmation === "YES" &&
+                          item.invoiceUrl && (
+                            <a
+                              href={item.invoiceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-md transition"
+                              title="View Attached Invoice PDF"
+                            >
+                              <Receipt className="size-4" />
+                            </a>
+                          )}
+                        </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+
+            {/* Pagination Footer */}
+            {filteredConfirmations.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 px-6 py-3.5 bg-slate-50/50">
+                <div className="flex items-center gap-4 text-xs text-slate-500">
+                  <div>
+                    Showing <span className="font-semibold text-slate-800">{paginatedConfirmations.length}</span> of{" "}
+                    <span className="font-semibold text-slate-800">{filteredConfirmations.length}</span> total confirmations
+                  </div>
+                  <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
+                    <span className="text-slate-600">Rows per page:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setPage(1);
+                      }}
+                      className="px-2 py-1 bg-white border border-slate-300 rounded-md text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-2xs"
+                    >
+                      <option value={5}>5</option>
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Previous</span>
+                  </button>
+                  <span className="text-xs font-semibold text-slate-700 px-2">
+                    Page {page} of {totalPages || 1}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* RECORD OUTCOME MODAL */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden border border-slate-200">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Log Meeting Outcome
+              </h2>
+              <button
+                onClick={() => setIsOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Select Completed Meeting *
+                </label>
+                <SearchableSelect
+                  placeholder="Search meeting..."
+                  options={appointmentOptions}
+                  value={formData.appointmentId}
+                  onChange={(val) =>
+                    setFormData({ ...formData, appointmentId: val })
+                  }
+                  onSearchChange={fetchAppointments}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Client Confirmation Outcome *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({ ...formData, clientConfirmation: "YES" })
+                    }
+                    className={`p-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                      formData.clientConfirmation === "YES"
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500"
+                        : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <TrendingUp className="w-4 h-4 text-emerald-600" />
+                    <span>Confirmed (YES)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({ ...formData, clientConfirmation: "NO" })
+                    }
+                    className={`p-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                      formData.clientConfirmation === "NO"
+                        ? "border-rose-600 bg-rose-50 text-rose-800 ring-2 ring-rose-500"
+                        : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <XCircle className="w-4 h-4 text-rose-600" />
+                    <span>Rejected (NO)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Conditional Inputs */}
+              {formData.clientConfirmation === "YES" && (
+                <div className="space-y-3 bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Quotation / Deal Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        placeholder="e.g. 8500000"
+                        value={formData.quotationAmount}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            quotationAmount: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Quotation Number
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. QT-2026-09"
+                        value={formData.quotationNumber}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            quotationNumber: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Agreed Delivery / Registration Date
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.agreedDeliveryDate}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          agreedDeliveryDate: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {formData.clientConfirmation === "NO" && (
+                <div className="space-y-3 bg-rose-50/50 p-3.5 rounded-xl border border-rose-200">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Rejection Reason *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Price too high, chosen competitor"
+                      value={formData.rejectionReason}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          rejectionReason: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Client Feedback / Notes
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Additional client conversation notes..."
+                  value={formData.clientFeedback}
+                  onChange={(e) =>
+                    setFormData({ ...formData, clientFeedback: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 border border-slate-200 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {isSubmitting ? "Saving..." : "Record Outcome"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* LEAD 360 MODAL */}
+      <Lead360Modal
+        isOpen={is360Open}
+        onClose={() => {
+          setIs360Open(false);
+          setSelectedLeadIdFor360(null);
+        }}
+        leadId={selectedLeadIdFor360}
+      />
+    </div>
+  );
+}

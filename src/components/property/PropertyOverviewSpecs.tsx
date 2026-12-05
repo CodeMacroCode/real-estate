@@ -1,4 +1,5 @@
 import React from "react";
+import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 
 interface PropertyOverviewSpecsProps {
   carpetArea?: number;
@@ -12,6 +13,7 @@ interface PropertyOverviewSpecsProps {
   totalFloors?: number;
   propertyType?: string;
   propertyCategory?: string;
+  officeNumber?: string;
 }
 
 export function PropertyOverviewSpecs({
@@ -26,30 +28,41 @@ export function PropertyOverviewSpecs({
   totalFloors,
   propertyType,
   propertyCategory,
+  officeNumber,
 }: PropertyOverviewSpecsProps) {
+  const hideResidentialSpecs = shouldHideResidentialSpecsSection(propertyType);
+
   const specs = [
     {
       label: "Carpet Area",
       value: carpetArea ? `${carpetArea} ${areaUnit}` : null,
     },
-    {
-      label: "Bedrooms",
-      value:
-        bedrooms !== undefined && bedrooms !== null ? `${bedrooms} BHK` : null,
-    },
-    {
-      label: "Bathrooms",
-      value:
-        bathrooms !== undefined && bathrooms !== null
-          ? `${bathrooms} Baths`
-          : null,
-    },
-    {
-      label: "Balconies",
-      value:
-        balconies !== undefined && balconies !== null ? `${balconies}` : null,
-    },
-    { label: "Furnishing", value: furnishing || null },
+    ...(hideResidentialSpecs
+      ? []
+      : [
+          {
+            label: "Bedrooms",
+            value:
+              bedrooms !== undefined && bedrooms !== null
+                ? `${bedrooms} BHK`
+                : null,
+          },
+          {
+            label: "Bathrooms",
+            value:
+              bathrooms !== undefined && bathrooms !== null
+                ? `${bathrooms} Baths`
+                : null,
+          },
+          {
+            label: "Balconies",
+            value:
+              balconies !== undefined && balconies !== null
+                ? `${balconies}`
+                : null,
+          },
+          { label: "Furnishing", value: furnishing || null },
+        ]),
     { label: "Facing", value: facing ? `${facing} Facing` : null },
     {
       label: "Floor Elevation",
@@ -61,19 +74,34 @@ export function PropertyOverviewSpecs({
             : null,
     },
     { label: "Typology", value: propertyType || propertyCategory || null },
+    {
+      label: "Office Number",
+      value: officeNumber || null,
+      href: officeNumber ? `tel:${officeNumber.replace(/\s+/g, "")}` : undefined,
+    },
   ].filter((s) => Boolean(s.value));
 
   return (
     <div className="border border-line bg-card-white">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 divide-x divide-y divide-line">
-        {specs.map((item, idx) => (
+        {specs.map((item: any, idx) => (
           <div key={idx} className="p-3.5 bg-card-white">
             <span className="text-[10px] uppercase font-bold tracking-wider text-muted-ink block">
               {item.label}
             </span>
-            <span className="text-xs sm:text-sm font-bold text-ink mt-0.5 block truncate">
-              {item.value}
-            </span>
+            {item.href ? (
+              <a
+                href={item.href}
+                className="text-xs sm:text-sm font-bold text-ink hover:text-brass transition mt-0.5 block truncate"
+                title={`Call ${item.value}`}
+              >
+                {item.value}
+              </a>
+            ) : (
+              <span className="text-xs sm:text-sm font-bold text-ink mt-0.5 block truncate">
+                {item.value}
+              </span>
+            )}
           </div>
         ))}
       </div>

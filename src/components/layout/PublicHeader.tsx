@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Menu,
@@ -11,58 +11,100 @@ import {
   Building,
   CheckCircle2,
 } from "lucide-react";
-import { appendTenantQuery } from "@/lib/portalUtils";
+import { appendTenantQuery, resolvePortalTenant } from "@/lib/portalUtils";
 import { isPlatformHost } from "@/lib/domains/normalize";
 
 interface PublicHeaderProps {
   agencyName?: string;
+  agencySlug?: string;
+  adminId?: string;
   settings?: any;
   isCustomDomain?: boolean;
 }
 
 export function PublicHeader({
   agencyName,
+  agencySlug,
+  adminId: adminIdProp,
   settings,
   isCustomDomain,
 }: PublicHeaderProps) {
-  const searchParams = useSearchParams();
+  const pathname = usePathname() || "";
   const [onCustomDomain, setOnCustomDomain] = useState(Boolean(isCustomDomain));
+  const [clientQuery, setClientQuery] = useState<{
+    agency?: string;
+    adminId?: string;
+  }>({});
+  const [txType, setTxType] = useState("");
 
   useEffect(() => {
-    if (isCustomDomain !== undefined) {
-      setOnCustomDomain(isCustomDomain);
-      return;
-    }
     if (typeof window !== "undefined") {
-      setOnCustomDomain(!isPlatformHost(window.location.hostname));
+      if (isCustomDomain === undefined) {
+        setOnCustomDomain(!isPlatformHost(window.location.hostname));
+      } else {
+        setOnCustomDomain(isCustomDomain);
+      }
+      const params = new URLSearchParams(window.location.search);
+      const qAgency = params.get("agency") || undefined;
+      const qAdminId = params.get("adminId") || undefined;
+      if (qAgency || qAdminId) {
+        setClientQuery({ agency: qAgency, adminId: qAdminId });
+      }
+      setTxType(params.get("transactionType") || "");
     }
-  }, [isCustomDomain]);
+  }, [isCustomDomain, pathname]);
 
-  const agency = searchParams.get("agency") || undefined;
-  const adminId = searchParams.get("adminId") || undefined;
-  const tenant = onCustomDomain ? {} : { agency, adminId };
+  const tenant = resolvePortalTenant({
+    isCustomDomain: onCustomDomain,
+    agencySlug,
+    adminId: adminIdProp,
+    searchAgency: clientQuery.agency,
+    searchAdminId: clientQuery.adminId,
+    settingsAdminId: settings?.adminId,
+  });
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [buyDropdownOpen, setBuyDropdownOpen] = useState(false);
   const [rentDropdownOpen, setRentDropdownOpen] = useState(false);
 
   const displayName = settings?.branding?.companyName || agencyName || "Real Estate Agency";
-  const displayTagline = settings?.branding?.tagline || "Property Portal • RERA Approved";
+  const displayTagline = settings?.branding?.tagline?.trim() || "";
   const logoUrl = settings?.branding?.logoUrl;
+  const homeHref = onCustomDomain
+    ? "/"
+    : appendTenantQuery("/portal-properties", tenant);
+
+  const isHomeActive = pathname === "/" || pathname === "/portal-properties";
+  const isBuyActive =
+    pathname.startsWith("/portal-listings") && txType.toLowerCase() === "sale";
+  const isRentActive =
+    pathname.startsWith("/portal-listings") &&
+    (txType.toLowerCase() === "rent" || txType.toLowerCase() === "lease");
+  const isPropertiesActive =
+    (pathname.startsWith("/portal-listings") &&
+      !isBuyActive &&
+      !isRentActive) ||
+    pathname.startsWith("/portal-properties/");
+  const isProjectsActive = pathname.startsWith("/portal-projects");
+  const isAboutActive = pathname.startsWith("/portal-about");
+  const isContactActive = pathname.startsWith("/portal-contact");
+
+  const navLinkClass = (active: boolean) =>
+    `px-3.5 h-full flex items-center border-b-2 transition-colors ${
+      active
+        ? "border-brass text-brass font-bold"
+        : "border-transparent text-ink hover:border-brass hover:text-ink-green"
+    }`;
 
   return (
     <>
       {/* PublicHeader (white, bottom border, sticky) */}
       <header className="sticky top-0 z-40 bg-card-white border-b border-line shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
           {/* Logo or Brand */}
           <Link
-            href={
-              onCustomDomain
-                ? "/"
-                : appendTenantQuery("/portal-properties", tenant)
-            }
-            className="flex items-center gap-2.5 shrink-0 group focus-visible:outline-2"
+            href={homeHref}
+            className="flex items-center gap-2.5 min-w-0 md:justify-self-start group focus-visible:outline-2"
           >
             {logoUrl ? (
               <div className="h-10 max-w-[140px] flex items-center">
@@ -81,14 +123,24 @@ export function PublicHeader({
               <span className="font-serif text-xl font-bold tracking-tight text-ink-green block leading-tight">
                 {displayName}
               </span>
-              <div className="text-[9px] uppercase tracking-widest text-muted-ink font-semibold mt-0.5">
-                {displayTagline}
-              </div>
+              {displayTagline && (
+                <div className="text-[9px] uppercase tracking-widest text-muted-ink font-semibold mt-0.5">
+                  {displayTagline}
+                </div>
+              )}
             </div>
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1 text-sm font-semibold text-ink h-16">
+          {/* Desktop Navigation (centered) */}
+          <nav className="hidden md:flex md:justify-self-center items-center justify-center gap-1 text-sm font-semibold text-ink h-16">
+            {/* Home Link */}
+            <Link
+              href={homeHref}
+              className={navLinkClass(isHomeActive)}
+            >
+              Home
+            </Link>
+
             {/* Buy Dropdown */}
             <div
               className="relative h-full flex items-center"
@@ -97,8 +149,10 @@ export function PublicHeader({
             >
               <button
                 type="button"
-                className={`flex items-center gap-1 px-3.5 h-full transition-colors border-b-3 ${
-                  buyDropdownOpen ? "border-brass text-ink-green" : "border-transparent text-ink hover:text-ink-green hover:border-brass"
+                className={`flex items-center gap-1 px-3.5 h-full transition-colors border-b-2 ${
+                  isBuyActive || buyDropdownOpen
+                    ? "border-brass text-brass font-bold"
+                    : "border-transparent text-ink hover:text-ink-green hover:border-brass"
                 }`}
                 aria-expanded={buyDropdownOpen}
               >
@@ -116,7 +170,7 @@ export function PublicHeader({
                     className="absolute top-full left-0 w-48 bg-card-white border border-line shadow-hard-green py-2 z-50"
                   >
                     <Link
-                      href={appendTenantQuery("/portal-properties?transactionType=Sale", tenant)}
+                      href={appendTenantQuery("/portal-listings?transactionType=Sale", tenant)}
                       className="block px-4 py-2 text-xs font-medium text-ink hover:bg-paper hover:text-ink-green"
                     >
                       For Sale
@@ -128,7 +182,7 @@ export function PublicHeader({
                       New Projects
                     </Link>
                     <Link
-                      href={appendTenantQuery("/portal-properties?category=Commercial&transactionType=Sale", tenant)}
+                      href={appendTenantQuery("/portal-listings?category=Commercial&transactionType=Sale", tenant)}
                       className="block px-4 py-2 text-xs font-medium text-ink hover:bg-paper hover:text-ink-green"
                     >
                       Commercial Buy
@@ -146,8 +200,10 @@ export function PublicHeader({
             >
               <button
                 type="button"
-                className={`flex items-center gap-1 px-3.5 h-full transition-colors border-b-3 ${
-                  rentDropdownOpen ? "border-brass text-ink-green" : "border-transparent text-ink hover:text-ink-green hover:border-brass"
+                className={`flex items-center gap-1 px-3.5 h-full transition-colors border-b-2 ${
+                  isRentActive || rentDropdownOpen
+                    ? "border-brass text-brass font-bold"
+                    : "border-transparent text-ink hover:text-ink-green hover:border-brass"
                 }`}
                 aria-expanded={rentDropdownOpen}
               >
@@ -165,13 +221,13 @@ export function PublicHeader({
                     className="absolute top-full left-0 w-48 bg-card-white border border-line shadow-hard-green py-2 z-50"
                   >
                     <Link
-                      href={appendTenantQuery("/portal-properties?transactionType=Rent", tenant)}
+                      href={appendTenantQuery("/portal-listings?transactionType=Rent", tenant)}
                       className="block px-4 py-2 text-xs font-medium text-ink hover:bg-paper hover:text-ink-green"
                     >
                       Rental Homes &amp; Villas
                     </Link>
                     <Link
-                      href={appendTenantQuery("/portal-properties?category=Commercial&transactionType=Rent", tenant)}
+                      href={appendTenantQuery("/portal-listings?category=Commercial&transactionType=Lease", tenant)}
                       className="block px-4 py-2 text-xs font-medium text-ink hover:bg-paper hover:text-ink-green"
                     >
                       Commercial Lease
@@ -181,33 +237,41 @@ export function PublicHeader({
               </AnimatePresence>
             </div>
 
+            {/* Properties Link */}
+            <Link
+              href={appendTenantQuery("/portal-listings", tenant)}
+              className={navLinkClass(isPropertiesActive)}
+            >
+              Properties
+            </Link>
+
             {/* Projects Link */}
             <Link
               href={appendTenantQuery("/portal-projects", tenant)}
-              className="px-3.5 h-full flex items-center border-b-3 border-transparent hover:border-brass hover:text-ink-green transition-colors"
+              className={navLinkClass(isProjectsActive)}
             >
               Projects
+            </Link>
+
+            {/* About Us Link */}
+            <Link
+              href={appendTenantQuery("/portal-about", tenant)}
+              className={navLinkClass(isAboutActive)}
+            >
+              About Us
             </Link>
 
             {/* Contact - Points to dedicated page */}
             <Link
               href={appendTenantQuery("/portal-contact", tenant)}
-              className="px-3.5 h-full flex items-center border-b-3 border-transparent hover:border-brass hover:text-ink-green transition-colors"
+              className={navLinkClass(isContactActive)}
             >
               Contact
             </Link>
           </nav>
 
-          {/* Right Action */}
-          <div className="flex items-center gap-3">
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center px-4 py-2 bg-ink-green text-paper text-xs font-bold uppercase tracking-wider border border-ink-green hover:bg-deep-green shadow-hard-brass-sm transition-all focus-visible:outline-2"
-            >
-              CRM Portal
-            </Link>
-
-            {/* Mobile Hamburger */}
+          {/* Right Column Balancer (desktop) & Mobile Hamburger */}
+          <div className="flex items-center justify-end gap-3 md:justify-self-end">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -231,42 +295,76 @@ export function PublicHeader({
             >
               <div className="p-4 space-y-3">
                 <Link
-                  href={appendTenantQuery("/portal-properties?transactionType=Sale", tenant)}
+                  href={homeHref}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-2 text-sm font-semibold text-ink border-b border-soft-line"
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isHomeActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
+                >
+                  Home
+                </Link>
+                <Link
+                  href={appendTenantQuery("/portal-listings", tenant)}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isPropertiesActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
+                >
+                  All Properties
+                </Link>
+                <Link
+                  href={appendTenantQuery("/portal-listings?transactionType=Sale", tenant)}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isBuyActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
                 >
                   Buy Properties
                 </Link>
                 <Link
-                  href={appendTenantQuery("/portal-properties?transactionType=Rent", tenant)}
+                  href={appendTenantQuery("/portal-listings?transactionType=Rent", tenant)}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-2 text-sm font-semibold text-ink border-b border-soft-line"
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isRentActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
                 >
                   Rent Properties
                 </Link>
                 <Link
                   href={appendTenantQuery("/portal-projects", tenant)}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-2 text-sm font-semibold text-ink border-b border-soft-line"
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isProjectsActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
                 >
                   New Projects
                 </Link>
                 <Link
-                  href={appendTenantQuery("/portal-properties?category=Commercial", tenant)}
+                  href={appendTenantQuery("/portal-listings?category=Commercial", tenant)}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block py-2 text-sm font-semibold text-ink border-b border-soft-line"
                 >
                   Commercial Spaces
                 </Link>
-                <div className="pt-2">
-                  <Link
-                    href="/login"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="block text-center w-full py-2.5 bg-ink-green text-paper text-xs font-bold uppercase tracking-wider"
-                  >
-                    CRM Portal Login
-                  </Link>
-                </div>
+                <Link
+                  href={appendTenantQuery("/portal-about", tenant)}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isAboutActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
+                >
+                  About Us
+                </Link>
+                <Link
+                  href={appendTenantQuery("/portal-contact", tenant)}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block py-2 text-sm border-b border-soft-line ${
+                    isContactActive ? "text-brass font-bold" : "font-semibold text-ink"
+                  }`}
+                >
+                  Contact
+                </Link>
+               
               </div>
             </motion.div>
           )}

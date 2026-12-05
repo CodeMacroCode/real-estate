@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { getSsrProjects } from "@/services/projectService";
 import { getSsrMasterOptions } from "@/services/masterService";
 import { ProjectsClient } from "./ProjectsClient";
@@ -17,6 +18,10 @@ export default async function ProjectsPage({
     redirect("/login");
   }
 
+  if (!hasPermission(authContext.role, "projects", "view")) {
+    redirect("/dashboard");
+  }
+
   const roleSlug = authContext.role?.slug || "";
   const params = await searchParams;
 
@@ -28,6 +33,7 @@ export default async function ProjectsPage({
   const endDate = params.endDate;
   const page = parseInt(params.page || "1", 10);
   const limit = parseInt(params.limit || "20", 10);
+  const deleted = params.deleted === "true";
 
   // SSR Data Preload: Projects and Master Settings options for dynamic dropdowns & amenities
   const [projectsResult, masterOptions] = await Promise.all([
@@ -42,6 +48,7 @@ export default async function ProjectsPage({
       endDate,
       page,
       limit,
+      deleted,
     }),
     getSsrMasterOptions({
       userId: authContext.user._id,

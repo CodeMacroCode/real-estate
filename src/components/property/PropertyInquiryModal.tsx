@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Swal from "sweetalert2";
 import { AnimatePresence, motion } from "motion/react";
 import { X, Building, ShieldCheck } from "lucide-react";
+import { withDownloadQuery } from "@/lib/uploadWithProgress";
 
 interface PropertyInquiryModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface PropertyInquiryModalProps {
     title: string;
     propertyId: string;
     location?: { city?: string; address?: string };
+    brochureUrl?: string;
   } | null;
   adminId?: string;
 }
@@ -66,6 +68,10 @@ export function PropertyInquiryModal({
         throw new Error(json.error || "Failed to submit inquiry");
       }
 
+      const brochureHref = property.brochureUrl
+        ? withDownloadQuery(property.brochureUrl)
+        : "";
+
       onClose();
       setFormData({ name: "", phone: "", email: "", message: "" });
 
@@ -78,6 +84,15 @@ export function PropertyInquiryModal({
             <p><strong>Visitor:</strong> ${formData.name}</p>
             <p><strong>Contact:</strong> ${formData.phone}</p>
             <p style="margin-top: 8px; color: #6b6a60;">The designated agency representative has been notified via CRM lead routing.</p>
+            ${
+              brochureHref
+                ? `<div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e5e7eb; text-align: center;">
+                    <a href="${brochureHref}" download style="display: inline-block; padding: 10px 18px; background: #0e3b2e; color: #f6f2ea; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; border-radius: 6px; text-decoration: none;">
+                      Download Property Brochure
+                    </a>
+                  </div>`
+                : ""
+            }
           </div>
         `,
         confirmButtonColor: "#0e3b2e",

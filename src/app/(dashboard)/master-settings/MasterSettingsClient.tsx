@@ -20,7 +20,9 @@ import {
   MapPin,
   Lock,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
@@ -32,6 +34,10 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface MasterSettingsClientProps {
   initialOptions: SsrMasterOption[];
@@ -65,6 +71,11 @@ export function MasterSettingsClient({
   currentUser,
   roleSlug,
 }: MasterSettingsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "master_settings", "create");
+  const canEdit = hasPermission(role, "master_settings", "edit");
+  const canDelete = hasPermission(role, "master_settings", "delete");
+
   const [options, setOptions] = useState<SsrMasterOption[]>(initialOptions);
   const [selectedCategory, setSelectedCategory] = useState<string>("property_types");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -72,6 +83,8 @@ export function MasterSettingsClient({
   const [limit, setLimit] = useState(10);
   const pageSize = limit; // Alias for backward compatibility
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Add Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -94,11 +107,14 @@ export function MasterSettingsClient({
   const isSelectedCategoryEditable = isSuperAdmin || EDITABLE_CATEGORIES.includes(selectedCategory);
 
   // GET API fetcher to re-synchronize latest state from server with limit param
-  const refetchMasters = useCallback(async () => {
+  const refetchMasters = useCallback(async (trashOverride?: boolean) => {
     try {
       setIsRefreshing(true);
+      const isTrash = trashOverride !== undefined ? trashOverride : showTrash;
       // Fetch with limit=1000 so all categories are fully loaded into client memory
-      const res = await fetch(`/api/masters?includeInactive=true&limit=1000`);
+      const res = await fetch(
+        `/api/masters?includeInactive=true&limit=1000${isTrash ? "&deleted=true" : ""}`,
+      );
       if (!res.ok) throw new Error("Failed to fetch latest options");
       const json = await res.json();
       const newItems: SsrMasterOption[] = Array.isArray(json.data)
@@ -114,7 +130,40 @@ export function MasterSettingsClient({
     } finally {
       setIsRefreshing(false);
     }
-  }, []);
+  }, [showTrash]);
+
+  const handleRestoreMaster = async (opt: SsrMasterOption) => {
+    setRestoringId(opt._id);
+    try {
+      const res = await fetch(`/api/masters/${opt._id}/restore`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore option");
+      }
+      toast.success("Master option restored successfully");
+      await refetchMasters();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring option");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    setNewLabel("");
+    setIsUnpublishTrigger(false);
+    toast.success("Master option restored successfully");
+    await refetchMasters();
+  });
 
   // Compute automatic slug from label
   const autoSlug = useMemo(() => {
@@ -197,6 +246,9 @@ export function MasterSettingsClient({
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) {
         throw new Error(json.error || "Failed to create master option");
       }
@@ -327,6 +379,17 @@ export function MasterSettingsClient({
         </div>
 
         <div className="flex items-center gap-2">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              const next = !showTrash;
+              setShowTrash(next);
+              setPage(1);
+              refetchMasters(next);
+            }}
+            className="h-9 px-3 text-xs"
+          />
+
           <button
             type="button"
             onClick={() => refetchMasters()}
@@ -338,14 +401,16 @@ export function MasterSettingsClient({
             <span>{isRefreshing ? "Syncing..." : "Refresh"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => openCreateModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-          >
-            <Plus className="size-4" />
-            Add Custom Option
-          </button>
+          {canCreate && !showTrash && (
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Add Custom Option
+            </button>
+          )}
         </div>
       </div>
 
@@ -408,7 +473,7 @@ export function MasterSettingsClient({
             Showing <span className="font-semibold text-slate-800">{filteredOptions.length}</span>{" "}
             options
           </div>
-          {isSelectedCategoryEditable ? (
+          {isSelectedCategoryEditable && canCreate ? (
             <button
               type="button"
               onClick={() => openCreateModal(selectedCategory)}
@@ -492,10 +557,10 @@ export function MasterSettingsClient({
                     <TableCell className="text-center">
                       <button
                         type="button"
-                        disabled={!isSelectedCategoryEditable}
+                        disabled={!isSelectedCategoryEditable || !canEdit}
                         onClick={() => handleToggleActive(opt)}
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${
-                          !isSelectedCategoryEditable
+                          !isSelectedCategoryEditable || !canEdit
                             ? "cursor-not-allowed opacity-75"
                             : "cursor-pointer"
                         } ${
@@ -509,8 +574,25 @@ export function MasterSettingsClient({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {showTrash ? (
+                          (canCreate || canDelete) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreMaster(opt)}
+                              disabled={restoringId === opt._id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                              title="Restore deleted option"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>{restoringId === opt._id ? "Restoring…" : "Restore"}</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : (
+                        <>
                         {/* Edit Button: allowed for editable categories (or super admin) */}
-                        {canModify && (
+                        {canModify && canEdit && (
                           <button
                             type="button"
                             onClick={() => openEditModal(opt)}
@@ -522,7 +604,7 @@ export function MasterSettingsClient({
                         )}
 
                         {/* Delete Button: custom options in editable categories */}
-                        {!opt.isSystemDefault && (isSuperAdmin || EDITABLE_CATEGORIES.includes(opt.category)) ? (
+                        {canDelete && !opt.isSystemDefault && (isSuperAdmin || EDITABLE_CATEGORIES.includes(opt.category)) ? (
                           <button
                             type="button"
                             onClick={() => handleDelete(opt)}
@@ -532,12 +614,14 @@ export function MasterSettingsClient({
                             <Trash2 className="size-3.5" />
                           </button>
                         ) : (
-                          !canModify && (
+                          (!canModify || !canEdit) && (
                             <span className="text-[10px] text-slate-400 italic px-1 flex items-center gap-1">
                               <Lock className="size-3" />
                               View only
                             </span>
                           )
+                        )}
+                        </>
                         )}
                       </div>
                     </TableCell>
@@ -803,6 +887,13 @@ export function MasterSettingsClient({
           </div>
         </div>
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

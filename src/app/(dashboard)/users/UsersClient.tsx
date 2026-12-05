@@ -25,7 +25,10 @@ import {
   Copy,
   Check,
   Lock,
+  RotateCcw,
+  Trash2,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SafeUser, IRole } from "@/types";
 import {
   StatusBadge,
@@ -52,6 +55,9 @@ import {
 } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 import { formatDate } from "@/lib/dateUtils";
 import {
   Table,
@@ -77,6 +83,12 @@ export function UsersClient({
   initialTotalCount = 0,
   currentUserRoleSlug: initialRoleSlug = "super_admin",
 }: UsersClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "staff_users", "create");
+  const canEdit = hasPermission(role, "staff_users", "edit");
+  const canAssign = hasPermission(role, "staff_users", "assign");
+  const canDelete = hasPermission(role, "staff_users", "delete");
+
   const [users, setUsers] = useState<SafeUser[]>(initialUsers);
   const [roles, setRoles] = useState<IRole[]>(initialRoles);
   const [loading, setLoading] = useState(false);
@@ -91,6 +103,8 @@ export function UsersClient({
   const [searchTerm, setSearchTerm] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [showTrash, setShowTrash] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -110,6 +124,17 @@ export function UsersClient({
   const [isImpersonateDialogOpen, setIsImpersonateDialogOpen] = useState(false);
   const [superAdminPassword, setSuperAdminPassword] = useState("");
   const [showSuperAdminPassword, setShowSuperAdminPassword] = useState(false);
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsAddModalOpen(false);
+    setSuccessMsg("Admin account restored successfully!");
+    await fetchUsers();
+  });
 
   const togglePasswordVisibility = (userId: string) => {
     setVisiblePasswords((prev) => ({
@@ -195,6 +220,7 @@ export function UsersClient({
       if (searchTerm) params.append("search", searchTerm);
       if (departmentFilter) params.append("department", departmentFilter);
       if (statusFilter) params.append("status", statusFilter);
+      if (showTrash) params.append("deleted", "true");
 
       const res = await fetch(`/api/users?${params.toString()}`);
       const data = await res.json();
@@ -211,7 +237,24 @@ export function UsersClient({
     } finally {
       setLoading(false);
     }
-  }, [page, limit, searchTerm, departmentFilter, statusFilter]);
+  }, [page, limit, searchTerm, departmentFilter, statusFilter, showTrash]);
+
+  const handleRestoreUser = async (userId: string) => {
+    setRestoringId(userId);
+    try {
+      const res = await fetch(`/api/users/${userId}/restore`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to restore admin");
+      }
+      toast.success("Admin restored successfully");
+      await fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring admin");
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const fetchRoles = useCallback(async () => {
     try {
@@ -235,6 +278,7 @@ export function UsersClient({
     searchTerm: "",
     departmentFilter: "",
     statusFilter: "",
+    showTrash: false,
   });
 
   useEffect(() => {
@@ -243,7 +287,8 @@ export function UsersClient({
       prev.page === page &&
       prev.searchTerm === searchTerm &&
       prev.departmentFilter === departmentFilter &&
-      prev.statusFilter === statusFilter
+      prev.statusFilter === statusFilter &&
+      prev.showTrash === showTrash
     ) {
       return;
     }
@@ -252,9 +297,10 @@ export function UsersClient({
       searchTerm,
       departmentFilter,
       statusFilter,
+      showTrash,
     };
     fetchUsers();
-  }, [page, searchTerm, departmentFilter, statusFilter, fetchUsers]);
+  }, [page, searchTerm, departmentFilter, statusFilter, showTrash, fetchUsers]);
 
   const handleOpenAddModal = () => {
     // When Super Admin creates, default to 'admin' role
@@ -279,6 +325,7 @@ export function UsersClient({
       allowedSubRoles:
         currentUserRoleSlug === "super_admin"
           ? [
+              "sub_admin",
               "property_manager",
               "sales_executive",
               "sales_manager",
@@ -292,19 +339,22 @@ export function UsersClient({
 
   const handleOpenEditModal = (user: SafeUser) => {
     setSelectedUser(user);
+    const resolvedRoleId: string = String(user.role?._id || user.roleId || "");
     setFormData({
-      name: user.name,
-      username: (user as any).username || "",
-      email: user.email,
-      password: user.plainPassword || "",
-      mobile: user.mobile,
-      department: user.department,
-      designation: user.designation,
-      branch: user.branch,
-      roleId: (user.role?._id || user.roleId) as string,
-      joiningDate: new Date(user.joiningDate).toISOString().split("T")[0],
-      team: user.team || "",
-      profilePhoto: user.profilePhoto || "",
+      name: String(user.name || ""),
+      username: String((user as any).username || ""),
+      email: String(user.email || ""),
+      password: String(user.plainPassword || ""),
+      mobile: String(user.mobile || ""),
+      department: String(user.department || ""),
+      designation: String(user.designation || ""),
+      branch: String(user.branch || ""),
+      roleId: resolvedRoleId,
+      joiningDate: user.joiningDate
+        ? new Date(user.joiningDate).toISOString().split("T")[0]
+        : new Date().toISOString().split("T")[0],
+      team: String(user.team || ""),
+      profilePhoto: String(user.profilePhoto || ""),
       allowedSubRoles: (user as any).allowedSubRoles || [],
     });
     setError(null);
@@ -331,6 +381,11 @@ export function UsersClient({
         body: JSON.stringify(formData),
       });
       const data = await res.json();
+
+      if (checkSoftDeletedConflict(res.status, data)) {
+        setFormSubmitting(false);
+        return;
+      }
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to create user");
@@ -389,6 +444,30 @@ export function UsersClient({
       setError(err.message || "Error updating user");
     } finally {
       setFormSubmitting(false);
+    }
+  };
+
+  const handleDeleteUser = async (user: SafeUser) => {
+    if (
+      !confirm(
+        `Move admin "${user.name}" to Trash? You can restore them later from Trash.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/users/${user._id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete admin");
+      }
+      toast.success(`Admin "${user.name}" moved to Trash`);
+      await fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Error deleting admin");
     }
   };
 
@@ -456,7 +535,13 @@ export function UsersClient({
 
       {/* Filters & Actions Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 flex-1 min-w-0">
+        <div
+          className={`grid grid-cols-1 gap-3 flex-1 min-w-0 ${
+            currentUserRoleSlug === "super_admin"
+              ? "sm:grid-cols-2"
+              : "sm:grid-cols-3"
+          }`}
+        >
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
@@ -476,24 +561,26 @@ export function UsersClient({
             )}
           </div>
 
-          <div className="relative">
-            <select
-              value={departmentFilter}
-              onChange={(e) => {
-                setDepartmentFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full h-10 appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors cursor-pointer"
-            >
-              <option value="">All Departments</option>
-              <option value="Management">Management</option>
-              <option value="Sales">Sales</option>
-              <option value="Property Management">Property Management</option>
-              <option value="Marketing">Marketing / Web</option>
-              <option value="Operations">Operations</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          </div>
+          {currentUserRoleSlug !== "super_admin" && (
+            <div className="relative">
+              <select
+                value={departmentFilter}
+                onChange={(e) => {
+                  setDepartmentFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full h-10 appearance-none rounded-lg border border-slate-300 bg-white pl-3.5 pr-10 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors cursor-pointer"
+              >
+                <option value="">All Departments</option>
+                <option value="Management">Management</option>
+                <option value="Sales">Sales</option>
+                <option value="Property Management">Property Management</option>
+                <option value="Marketing">Marketing / Web</option>
+                <option value="Operations">Operations</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            </div>
+          )}
 
           <div className="relative">
             <select
@@ -512,18 +599,29 @@ export function UsersClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add New Admin</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() => {
+              setShowTrash((v) => !v);
+              setPage(1);
+            }}
+          />
+          {canCreate && !showTrash && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add New Admin</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Users Table Card */}
-      <div className="relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
+      <div className={`relative rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden ${loading ? "min-h-[260px]" : ""}`}>
         {loading && (
           <LinearProgress className="absolute top-0 left-0 right-0 z-30" />
         )}
@@ -536,10 +634,14 @@ export function UsersClient({
         {users.length === 0 && !loading ? (
           <div className="p-12 min-h-[300px] flex items-center justify-center">
             <EmptyState
-              title="No Staff Members Found"
-              description="No user records match your search or filter criteria."
-              actionLabel="Add New Staff Member"
-              onAction={handleOpenAddModal}
+              title={showTrash ? "Trash is Empty" : "No Staff Members Found"}
+              description={
+                showTrash
+                  ? "No deleted admin records found."
+                  : "No user records match your search or filter criteria."
+              }
+              actionLabel={canCreate && !showTrash ? "Add New Staff Member" : undefined}
+              onAction={canCreate && !showTrash ? handleOpenAddModal : undefined}
             />
           </div>
         ) : (
@@ -567,18 +669,22 @@ export function UsersClient({
                 <TableHead className="w-[180px] min-w-[180px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Delegated sub-roles
                 </TableHead>
-                <TableHead className="w-[120px] min-w-[120px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Department
-                </TableHead>
-                <TableHead className="w-[130px] min-w-[130px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Designation
-                </TableHead>
-                <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Branch
-                </TableHead>
-                <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
-                  Team
-                </TableHead>
+                {currentUserRoleSlug !== "super_admin" && (
+                  <>
+                    <TableHead className="w-[120px] min-w-[120px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Department
+                    </TableHead>
+                    <TableHead className="w-[130px] min-w-[130px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Designation
+                    </TableHead>
+                    <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Branch
+                    </TableHead>
+                    <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
+                      Team
+                    </TableHead>
+                  </>
+                )}
                 <TableHead className="w-[100px] min-w-[100px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Status
                 </TableHead>
@@ -588,7 +694,7 @@ export function UsersClient({
                 <TableHead className="w-[110px] min-w-[110px] px-4 py-3 font-semibold text-xs text-white bg-slate-900 border border-slate-700 whitespace-nowrap">
                   Joined
                 </TableHead>
-                <TableHead className="sticky right-0 z-20 w-[170px] min-w-[170px] bg-slate-900 text-white px-4 py-3 text-right font-semibold text-xs border border-slate-700 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)] whitespace-nowrap">
+                <TableHead className="sticky right-0 z-20 w-[205px] min-w-[205px] bg-slate-900 text-white px-4 py-3 text-right font-semibold text-xs border border-slate-700 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)] whitespace-nowrap">
                   Actions
                 </TableHead>
               </TableRow>
@@ -668,13 +774,15 @@ export function UsersClient({
                         <span className="text-xs text-slate-400 italic">
                           Not Set
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(user)}
-                          className="text-xs text-blue-600 hover:underline font-medium"
-                        >
-                          Set
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(user)}
+                            className="text-xs text-blue-600 hover:underline font-medium"
+                          >
+                            Set
+                          </button>
+                        )}
                       </div>
                     )}
                   </TableCell>
@@ -724,18 +832,22 @@ export function UsersClient({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.department || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.designation || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.branch || "-"}
-                  </TableCell>
-                  <TableCell className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
-                    {user.team || "-"}
-                  </TableCell>
+                  {currentUserRoleSlug !== "super_admin" && (
+                    <>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.department || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.designation || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        {user.branch || "-"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
+                        {user.team || "-"}
+                      </TableCell>
+                    </>
+                  )}
                   <TableCell className="px-4 py-3.5 whitespace-nowrap">
                     <StatusBadge status={user.status} />
                   </TableCell>
@@ -748,67 +860,100 @@ export function UsersClient({
                   >
                     {formatDate(user.joiningDate)}
                   </TableCell>
-                  <TableCell className="sticky right-0 z-10 w-[170px] min-w-[170px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {currentUserRoleSlug === "super_admin" && (
+                  <TableCell className="sticky right-0 z-10 w-[205px] min-w-[205px] bg-white group-hover:bg-slate-50 px-4 py-3.5 text-right whitespace-nowrap border border-slate-200 shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] transition-colors">
+                    {showTrash ? (
+                      (canCreate || canDelete) ? (
                         <button
-                          onClick={() => handleLoginAsAdmin(user)}
-                          disabled={
-                            impersonatingId === user._id ||
-                            user.status !== "active"
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shadow-2xs ${
-                            user.status === "active"
-                              ? "bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 hover:border-amber-300"
-                              : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
-                          }`}
-                          title={
-                            user.status === "active"
-                              ? "Log in directly as this Admin"
-                              : "Account is inactive — cannot log in"
-                          }
+                          type="button"
+                          onClick={() => handleRestoreUser(user._id)}
+                          disabled={restoringId === user._id}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition"
+                          title="Restore deleted admin"
                         >
-                          {impersonatingId === user._id ? (
-                            <Spinner size="sm" className="text-amber-800" />
-                          ) : (
-                            <LogIn
-                              className={`w-3.5 h-3.5 ${
-                                user.status === "active"
-                                  ? "text-amber-700"
-                                  : "text-slate-400"
-                              }`}
-                            />
-                          )}
-                          <span>
-                            {impersonatingId === user._id
-                              ? "Switching…"
-                              : "Login As"}
-                          </span>
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{restoringId === user._id ? "Restoring…" : "Restore"}</span>
                         </button>
-                      )}
-                      <button
-                        onClick={() => handleOpenEditModal(user)}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                        title="Edit admin details"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleOpenStatusModal(user)}
-                        className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
-                          user.status === "active"
-                            ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
-                            : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
-                        }`}
-                        title={
-                          user.status === "active"
-                            ? "Account is Active — Click to deactivate"
-                            : "Account is Inactive — Click to activate"
-                        }
-                      >
-                        <Power className="w-4 h-4" />
-                      </button>
-                    </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )
+                    ) : (currentUserRoleSlug === "super_admin" && canEdit) || canEdit || canDelete ? (
+                      <div className="flex items-center justify-end gap-1.5">
+                        {currentUserRoleSlug === "super_admin" && canEdit && (
+                          <button
+                            onClick={() => handleLoginAsAdmin(user)}
+                            disabled={
+                              impersonatingId === user._id ||
+                              user.status !== "active"
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shadow-2xs ${
+                              user.status === "active"
+                                ? "bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 hover:border-amber-300"
+                                : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
+                            }`}
+                            title={
+                              user.status === "active"
+                                ? "Log in directly as this Admin"
+                                : "Account is inactive — cannot log in"
+                            }
+                          >
+                            {impersonatingId === user._id ? (
+                              <Spinner size="sm" className="text-amber-800" />
+                            ) : (
+                              <LogIn
+                                className={`w-3.5 h-3.5 ${
+                                  user.status === "active"
+                                    ? "text-amber-700"
+                                    : "text-slate-400"
+                                }`}
+                              />
+                            )}
+                            <span>
+                              {impersonatingId === user._id
+                                ? "Switching…"
+                                : "Login As"}
+                            </span>
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            onClick={() => handleOpenEditModal(user)}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                            title="Edit admin details"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <>
+                            <button
+                              onClick={() => handleOpenStatusModal(user)}
+                              className={`p-1.5 rounded-md transition-colors border shadow-2xs ${
+                                user.status === "active"
+                                  ? "text-emerald-600 bg-emerald-50/80 border-emerald-200/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                                  : "text-rose-600 bg-rose-50/80 border-rose-200/80 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200"
+                              }`}
+                              title={
+                                user.status === "active"
+                                  ? "Account is Active — Click to deactivate"
+                                  : "Account is Inactive — Click to activate"
+                              }
+                            >
+                              <Power className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(user)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              title="Delete admin"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -994,7 +1139,8 @@ export function UsersClient({
           </div>
 
           {/* Subroles checkboxes when SuperAdmin selects 'admin' role */}
-          {currentUserRoleSlug === "super_admin" &&
+          {canAssign &&
+            currentUserRoleSlug === "super_admin" &&
             roles.find((r) => r._id === formData.roleId)?.slug === "admin" && (
               <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-blue-900">
@@ -1007,6 +1153,7 @@ export function UsersClient({
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {[
+                    { slug: "sub_admin", label: "Sub Admin" },
                     { slug: "property_manager", label: "Property Manager" },
                     { slug: "sales_executive", label: "Sales Executive" },
                     { slug: "sales_manager", label: "Sales Manager" },
@@ -1291,7 +1438,8 @@ export function UsersClient({
           </div>
 
           {/* Subroles checkboxes when SuperAdmin selects 'admin' role */}
-          {currentUserRoleSlug === "super_admin" &&
+          {canAssign &&
+            currentUserRoleSlug === "super_admin" &&
             roles.find((r) => r._id === formData.roleId)?.slug === "admin" && (
               <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-blue-900">
@@ -1304,6 +1452,7 @@ export function UsersClient({
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {[
+                    { slug: "sub_admin", label: "Sub Admin" },
                     { slug: "property_manager", label: "Property Manager" },
                     { slug: "sales_executive", label: "Sales Executive" },
                     { slug: "sales_manager", label: "Sales Manager" },
@@ -1610,6 +1759,13 @@ export function UsersClient({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

@@ -1,13 +1,16 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Property } from "@/models/Property";
 import { Owner } from "@/models/Owner";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProperties, calculateInvestmentRoi, shouldAutoUnpublishStatus } from "@/services/propertyService";
+import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,10 @@ export async function GET(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "view")) {
+      return errorResponse("Forbidden: You lack permission to view properties", 403);
     }
 
     const { searchParams } = new URL(req.url);
@@ -30,6 +37,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrProperties({
       userId: authContext.user._id,
@@ -45,6 +53,7 @@ export async function GET(req: NextRequest) {
       projectId,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.properties, 200, result.pagination);
@@ -59,6 +68,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "create")) {
+      return errorResponse("Forbidden: You lack permission to create properties", 403);
     }
 
     await connectToDatabase();
@@ -116,6 +129,23 @@ export async function POST(req: NextRequest) {
       return errorResponse("Title, category, propertyType, transactionType, and city are mandatory", 400);
     }
 
+    const deletedProperty = await Property.findOne({
+      adminId: targetAdminId,
+      title: { $regex: new RegExp(`^${title.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+      isDeleted: true,
+    });
+    if (deletedProperty) {
+      return softDeleteConflictResponse({
+        message: `A deleted property '${deletedProperty.title}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedProperty._id.toString(),
+          label: deletedProperty.title,
+          deletedAt: (deletedProperty as any).deletedAt,
+        },
+        restoreEndpoint: `/api/properties/${deletedProperty._id.toString()}/restore`,
+      });
+    }
+
     const resolvedAddress = (location.address && location.address.trim()) || `${location.city.trim()} Central`;
 
     // MANDATORY OWNER LINKAGE
@@ -156,8 +186,10 @@ export async function POST(req: NextRequest) {
       finalUnpublishReason = `Status '${status}' triggered automatic website unpublish`;
     }
 
-    // Normalize residentialSpecs furnishing if provided
-    let finalResidentialSpecs = residentialSpecs;
+    const hideResidentialSpecs = shouldHideResidentialSpecsSection(propertyType);
+
+    // Normalize residentialSpecs furnishing if provided (or omit for non-residential types)
+    let finalResidentialSpecs = hideResidentialSpecs ? undefined : residentialSpecs;
     if (finalResidentialSpecs?.furnishing) {
       const f = finalResidentialSpecs.furnishing.trim();
       let normalizedFurnishing = f;
@@ -210,7 +242,11 @@ export async function POST(req: NextRequest) {
       commercialSpecs: commercialSpecs || undefined,
       plotSpecs: plotSpecs || undefined,
       investmentSpecs: finalInvestmentSpecs || undefined,
-      amenities: Array.isArray(amenities) ? amenities : [],
+      amenities: hideResidentialSpecs
+        ? []
+        : Array.isArray(amenities)
+          ? amenities
+          : [],
       media: media || { images: [], videos: [], floorPlans: [] },
       publishing: {
         publishOnWebsite: finalPublish,

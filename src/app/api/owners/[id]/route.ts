@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Owner } from "@/models/Owner";
 import { Property } from "@/models/Property";
@@ -21,6 +22,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "view")) {
+      return errorResponse("Forbidden: You lack permission to view owners", 403);
     }
 
     const { id } = await params;
@@ -75,6 +80,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit owners", 403);
     }
 
     const { id } = await params;
@@ -157,6 +166,10 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "owners", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete owners", 403);
+    }
+
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return errorResponse("Invalid owner ID", 400);
@@ -175,8 +188,11 @@ export async function DELETE(
       return errorResponse("Owner not found or unauthorized", 404);
     }
 
-    // Guard: Check if properties exist for this owner
-    const propertyCount = await Property.countDocuments({ ownerId: owner._id });
+    // Guard: Check if active properties exist for this owner
+    const propertyCount = await Property.countDocuments({
+      ownerId: owner._id,
+      isDeleted: { $ne: true },
+    });
     if (propertyCount > 0) {
       return errorResponse(
         `Cannot delete owner: ${propertyCount} properties are currently linked to this owner. Reassign or archive properties first.`,
@@ -184,7 +200,16 @@ export async function DELETE(
       );
     }
 
-    await Owner.findByIdAndDelete(id);
+    await Owner.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

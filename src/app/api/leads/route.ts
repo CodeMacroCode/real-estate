@@ -1,11 +1,14 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
+import { hasPermission } from '@/policies/permissionPolicy';
 import { connectToDatabase } from '@/lib/mongodb/db';
 import { Lead } from '@/models/Lead';
 import { User } from '@/models/User';
 import { Client } from '@/models/Client';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
+import { softDeleteConflictResponse } from '@/lib/softDelete';
 import { recordAuditEvent } from '@/services/auditService';
+import { buildLeadScopeFilter } from '@/lib/leadScoping';
 import mongoose from 'mongoose';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +20,10 @@ export async function GET(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
+    if (!hasPermission(authContext.role, 'leads', 'view')) {
+      return errorResponse('Forbidden: You lack permission to view leads', 403);
+    }
+
     await connectToDatabase();
 
     const { searchParams } = new URL(req.url);
@@ -24,6 +31,7 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get('status')?.trim() || '';
     const source = searchParams.get('source')?.trim() || '';
     const adminFilter = searchParams.get('adminId')?.trim() || '';
+    const staffFilter = searchParams.get('staffId')?.trim() || '';
     const startDateParam = searchParams.get('startDate')?.trim() || '';
     const endDateParam = searchParams.get('endDate')?.trim() || '';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
@@ -34,39 +42,37 @@ export async function GET(req: NextRequest) {
     const isSuperAdmin = roleSlug === 'super_admin';
     const isAdmin = roleSlug === 'admin';
 
-    // 3-Tier Multi-Tenant Scoping Rule
-    const query: any = {};
-
-    if (isSuperAdmin) {
-      if (adminFilter) {
-        query.adminId = new mongoose.Types.ObjectId(adminFilter);
-      }
-    } else if (isAdmin) {
-      query.adminId = new mongoose.Types.ObjectId(authContext.user._id);
-    } else {
-      // Sub-Role (Sales Executive, Sales Manager, etc.)
-      const currentUser = await User.findById(authContext.user._id).lean();
-      const parentAdminId = currentUser?.parentAdminId;
-
-      if (!parentAdminId) {
-        return jsonResponse([], 200, {
-          page: 1,
-          limit,
-          total: 0,
-          totalPages: 0,
-        });
-      }
-
-      query.adminId = parentAdminId;
-
-      // If user is sales_executive, only see assigned leads or created leads
-      if (roleSlug === 'sales_executive') {
-        query.$or = [
-          { assignedSubRoleId: new mongoose.Types.ObjectId(authContext.user._id) },
-          { createdById: new mongoose.Types.ObjectId(authContext.user._id) },
-        ];
-      }
+    let parentAdminId: string | undefined;
+    if (!isSuperAdmin && !isAdmin) {
+      const currentUser = await User.findById(authContext.user._id)
+        .select('parentAdminId')
+        .lean();
+      parentAdminId = currentUser?.parentAdminId?.toString();
     }
+
+    const scopeResult = buildLeadScopeFilter({
+      userId: authContext.user._id.toString(),
+      roleSlug,
+      parentAdminId,
+      adminFilter,
+      staffFilter,
+    });
+
+    if (!scopeResult.ok) {
+      return jsonResponse([], 200, {
+        page: 1,
+        limit,
+        total: 0,
+        totalPages: 0,
+      });
+    }
+
+    // 3-Tier Multi-Tenant Scoping Rule
+    const deletedOnly = searchParams.get('deleted') === 'true';
+    const query: any = {
+      isDeleted: deletedOnly ? true : { $ne: true },
+      ...scopeResult.query,
+    };
 
     if (status) {
       query.status = status;
@@ -164,6 +170,10 @@ export async function POST(req: NextRequest) {
       return errorResponse('Unauthorized', 401);
     }
 
+    if (!hasPermission(authContext.role, 'leads', 'create')) {
+      return errorResponse('Forbidden: You lack permission to create leads', 403);
+    }
+
     await connectToDatabase();
 
     const body = await req.json();
@@ -207,6 +217,23 @@ export async function POST(req: NextRequest) {
 
     if (!leadTitle || !clientName || !clientPhone) {
       return errorResponse('Lead Title, Client Name, and Client Phone are required', 400);
+    }
+
+    const deletedLead = await Lead.findOne({
+      adminId: resolvedAdminId,
+      clientPhone: clientPhone.trim(),
+      isDeleted: true,
+    });
+    if (deletedLead) {
+      return softDeleteConflictResponse({
+        message: `A deleted lead for '${deletedLead.clientName}' (${clientPhone.trim()}) already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedLead._id.toString(),
+          label: `${deletedLead.leadTitle} — ${deletedLead.clientName} (${clientPhone.trim()})`,
+          deletedAt: (deletedLead as any).deletedAt,
+        },
+        restoreEndpoint: `/api/leads/${deletedLead._id.toString()}/restore`,
+      });
     }
 
     let assignedSubRoleName = '';

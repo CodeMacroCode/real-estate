@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { ClientConfirmation } from "@/models/ClientConfirmation";
 import { Appointment } from "@/models/Appointment";
@@ -18,6 +19,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "bookings_transactions", "view")) {
+      return errorResponse("Forbidden: You lack permission to view client confirmations", 403);
     }
 
     await connectToDatabase();
@@ -46,6 +51,10 @@ export async function PUT(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "bookings_transactions", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit client confirmations", 403);
     }
 
     await connectToDatabase();
@@ -123,6 +132,10 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "bookings_transactions", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete client confirmations", 403);
+    }
+
     await connectToDatabase();
     const { id } = await params;
 
@@ -131,7 +144,16 @@ export async function DELETE(
       return errorResponse("Confirmation not found", 404);
     }
 
-    await ClientConfirmation.findByIdAndDelete(id);
+    await ClientConfirmation.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

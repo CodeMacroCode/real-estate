@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { PermissionAction } from "@/types";
 import {
   deleteDomain,
   DomainServiceError,
@@ -13,10 +15,23 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED_ROLES = new Set(["super_admin", "admin"]);
 
-async function authorizeDomainAccess(req: NextRequest, id: string) {
+async function authorizeDomainAccess(
+  req: NextRequest,
+  id: string,
+  action: PermissionAction,
+) {
   const authContext = await getAuthenticatedContext(req);
   if (!authContext) {
     return { error: errorResponse("Unauthorized", 401) };
+  }
+
+  if (!hasPermission(authContext.role, "website_cms", action)) {
+    return {
+      error: errorResponse(
+        `Forbidden: You lack permission to ${action} custom domains`,
+        403,
+      ),
+    };
   }
 
   const roleSlug = authContext.role?.slug;
@@ -56,7 +71,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const access = await authorizeDomainAccess(req, id);
+    const access = await authorizeDomainAccess(req, id, "view");
     if ("error" in access) {
       return access.error;
     }
@@ -83,7 +98,7 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const access = await authorizeDomainAccess(req, id);
+    const access = await authorizeDomainAccess(req, id, "edit");
     if ("error" in access) {
       return access.error;
     }
@@ -134,7 +149,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const access = await authorizeDomainAccess(req, id);
+    const access = await authorizeDomainAccess(req, id, "delete");
     if ("error" in access) {
       return access.error;
     }

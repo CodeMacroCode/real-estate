@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { SocialConnectedAccount } from "@/models/SocialPublisher";
 import { ContentSocialMediaClient } from "./ContentSocialMediaClient";
@@ -17,6 +18,13 @@ export default async function ContentSocialMediaPage() {
   const authContext = await getServerAuthContext();
   if (!authContext) {
     redirect("/login");
+  }
+
+  if (
+    !hasPermission(authContext.role, "campaigns_lead_sources", "view") &&
+    !hasPermission(authContext.role, "integrations", "view")
+  ) {
+    redirect("/dashboard");
   }
 
   await connectToDatabase();

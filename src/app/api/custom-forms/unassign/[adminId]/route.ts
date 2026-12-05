@@ -3,6 +3,7 @@ import { getAuthenticatedContext } from "@/lib/auth/session";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { FormAdminAssignment } from "@/models/CustomForm";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { recordAuditEvent } from "@/services/auditService";
 import mongoose from "mongoose";
 
@@ -23,6 +24,10 @@ export async function DELETE(
         "Only Super Admin can unassign forms from Admins",
         403,
       );
+    }
+
+    if (!hasPermission(authContext.role, "campaigns_lead_sources", "edit")) {
+      return errorResponse("Forbidden: Insufficient permissions", 403);
     }
 
     await connectToDatabase();

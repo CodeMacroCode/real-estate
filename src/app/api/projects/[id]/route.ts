@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
@@ -24,6 +25,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "view")) {
+      return errorResponse("Forbidden: You lack permission to view projects", 403);
     }
 
     const { id } = await params;
@@ -85,6 +90,10 @@ export async function PATCH(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "projects", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit projects", 403);
+    }
+
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return errorResponse("Invalid project ID", 400);
@@ -116,7 +125,23 @@ export async function PATCH(
     if (body.description !== undefined) updateFields.description = body.description;
     if (body.isPublishedOnWebsite !== undefined) updateFields.isPublishedOnWebsite = body.isPublishedOnWebsite;
     if (body.featuredOnWebsite !== undefined) updateFields.featuredOnWebsite = body.featuredOnWebsite;
-    if (body.location) updateFields.location = { ...project.location, ...body.location };
+    if (body.location) {
+      let cleanEmbedUrl =
+        body.location.googleMapsEmbedUrl !== undefined
+          ? body.location.googleMapsEmbedUrl?.trim()
+          : project.location?.googleMapsEmbedUrl;
+      if (cleanEmbedUrl && cleanEmbedUrl.includes("<iframe")) {
+        const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
+        if (match && match[1]) {
+          cleanEmbedUrl = match[1];
+        }
+      }
+      updateFields.location = {
+        ...project.location,
+        ...body.location,
+        googleMapsEmbedUrl: cleanEmbedUrl || "",
+      };
+    }
     if (body.media) updateFields.media = { ...project.media, ...body.media };
 
     const updated = await Project.findByIdAndUpdate(
@@ -161,6 +186,10 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "projects", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete projects", 403);
+    }
+
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return errorResponse("Invalid project ID", 400);
@@ -192,9 +221,18 @@ export async function DELETE(
       );
     }
 
-    // Clean up units
-    await ProjectUnit.deleteMany({ projectId: project._id });
-    await Project.findByIdAndDelete(id);
+    // Soft delete project (keep units intact for restore)
+    await Project.updateOne(
+      { _id: id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+          isPublishedOnWebsite: false,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Owner } from "@/models/Owner";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrOwners } from "@/services/ownerService";
 
@@ -17,12 +19,17 @@ export async function GET(req: NextRequest) {
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "owners", "view")) {
+      return errorResponse("Forbidden: You lack permission to view owners", 403);
+    }
+
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || undefined;
     const ownershipType = searchParams.get("ownershipType") || undefined;
     const adminFilter = searchParams.get("adminId") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrOwners({
       userId: authContext.user._id,
@@ -32,6 +39,7 @@ export async function GET(req: NextRequest) {
       ownershipType,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.owners, 200, result.pagination);
@@ -46,6 +54,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "owners", "create")) {
+      return errorResponse("Forbidden: You lack permission to create owners", 403);
     }
 
     await connectToDatabase();
@@ -109,6 +121,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (existingMobile) {
+      if ((existingMobile as any).isDeleted) {
+        return softDeleteConflictResponse({
+          message: `A deleted owner '${existingMobile.name}' (${mobile.trim()}) already exists. Would you like to restore it?`,
+          deletedRecord: {
+            _id: existingMobile._id.toString(),
+            label: `${existingMobile.name} (${mobile.trim()})`,
+            deletedAt: (existingMobile as any).deletedAt,
+          },
+          restoreEndpoint: `/api/owners/${existingMobile._id.toString()}/restore`,
+        });
+      }
       return errorResponse(
         `An owner with mobile number '${mobile.trim()}' already exists in your organization`,
         409,

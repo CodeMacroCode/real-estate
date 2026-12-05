@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Lead } from "@/models/Lead";
 import { Appointment } from "@/models/Appointment";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { recordAuditEvent } from "@/services/auditService";
 import mongoose from "mongoose";
 
@@ -14,6 +15,13 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (
+      !hasPermission(authContext.role, "campaigns_lead_sources", "edit") &&
+      !hasPermission(authContext.role, "integrations", "edit")
+    ) {
+      return errorResponse("Forbidden: Insufficient permissions", 403);
     }
 
     await connectToDatabase();

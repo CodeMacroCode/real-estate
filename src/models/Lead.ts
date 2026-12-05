@@ -22,6 +22,9 @@ export interface ILeadActivity {
 }
 
 export interface ILeadDocument extends Document {
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   _id: Types.ObjectId;
   leadTitle: string;
   clientName: string;
@@ -161,6 +164,9 @@ const LeadSchema = new Schema<ILeadDocument>(
       ref: "User",
       required: true,
     },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   {
     timestamps: true,

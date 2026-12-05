@@ -21,8 +21,15 @@ import {
   Loader2,
   HelpCircle,
   X,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { toast } from "sonner";
+import { isPlatformHost, normalizeHostname } from "@/lib/domains/normalize";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 export interface DomainItem {
   _id: string;
@@ -66,23 +73,6 @@ interface DomainsClientProps {
   currentAgencyName: string;
 }
 
-const PLATFORM_HOSTS = new Set([
-  "localhost",
-  "127.0.0.1",
-  "[::1]",
-  "::1",
-  "property-management-system.run.place",
-]);
-
-function normalizeClientHostname(input: string): string {
-  let value = input.trim().toLowerCase();
-  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
-  value = value.split(/[/?#]/)[0] || "";
-  value = value.replace(/:\d+$/, "");
-  value = value.replace(/\.+$/, "");
-  return value.trim();
-}
-
 function validateDomainInput(rawValue: string): string | null {
   const trimmed = rawValue.trim();
   if (!trimmed) {
@@ -92,12 +82,17 @@ function validateDomainInput(rawValue: string): string | null {
     return "Domain cannot contain spaces.";
   }
 
-  const normalized = normalizeClientHostname(trimmed);
+  const normalized = normalizeHostname(trimmed);
   if (!normalized) {
     return "Please enter a valid domain name.";
   }
 
-  if (PLATFORM_HOSTS.has(normalized)) {
+  const isCurrentPlatformHost =
+    isPlatformHost(normalized) ||
+    (typeof window !== "undefined" &&
+      normalizeHostname(window.location.hostname) === normalized);
+
+  if (isCurrentPlatformHost) {
     return `"${normalized}" is a reserved platform host and cannot be added as a custom domain.`;
   }
 
@@ -170,6 +165,11 @@ export function DomainsClient({
   currentUserId,
   currentAgencyName,
 }: DomainsClientProps) {
+  const { role } = useAuth();
+  const canCreate = hasPermission(role, "website_cms", "create");
+  const canEdit = hasPermission(role, "website_cms", "edit");
+  const canDelete = hasPermission(role, "website_cms", "delete");
+
   const isSuperAdmin = roleSlug === "super_admin";
 
   // Unique IDs for accessible form linking
@@ -180,14 +180,10 @@ export function DomainsClient({
   const filterAgencyId = useId();
   const searchInputId = useId();
   const statusFilterId = useId();
-  const helpCardId = useId();
-  const primaryHelpId = useId();
-  const tablePrimaryHelpId = useId();
+  const infoPopupId = useId();
 
-  // In-page help state
-  const [showHelp, setShowHelp] = useState(false);
-  const [showPrimaryHelp, setShowPrimaryHelp] = useState(false);
-  const [showTablePrimaryHelp, setShowTablePrimaryHelp] = useState(false);
+  // In-page help popup state
+  const [activeInfoPopup, setActiveInfoPopup] = useState<"how-it-works" | "primary" | null>(null);
 
   // List state
   const [domains, setDomains] = useState<DomainItem[]>([]);
@@ -214,6 +210,7 @@ export function DomainsClient({
   const [busyDomainId, setBusyDomainId] = useState<string | null>(null);
   const [confirmDeleteDomain, setConfirmDeleteDomain] = useState<DomainItem | null>(null);
   const [copiedHost, setCopiedHost] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
 
   const clientValidationError = useMemo(
     () => validateDomainInput(hostname),
@@ -221,6 +218,8 @@ export function DomainsClient({
   );
   const showHostnameError =
     (hostnameTouched || formSubmitted) && Boolean(clientValidationError);
+
+  const agenciesLoadedRef = React.useRef(false);
 
   const fetchDomainsAndAgencies = useCallback(
     async (silent = false) => {
@@ -240,6 +239,9 @@ export function DomainsClient({
         }
         if (isSuperAdmin) {
           params.set("includeAgencies", "true");
+        }
+        if (showTrash) {
+          params.set("deleted", "true");
         }
         params.set("limit", "100");
 
@@ -274,11 +276,12 @@ export function DomainsClient({
               agencySlug: a.agencySlug,
               email: a.email || a.adminEmail,
             }));
+            agenciesLoadedRef.current = true;
             setAgencies(normalizedAgencies);
             setSelectedAgencyId((prev) =>
               prev || normalizedAgencies[0]?._id || ""
             );
-          } else if (agencies.length === 0) {
+          } else if (!agenciesLoadedRef.current) {
             // Fallback to /api/website-management if agencies weren't included
             try {
               const wmRes = await fetch("/api/website-management?limit=100", {
@@ -295,6 +298,7 @@ export function DomainsClient({
                     email: p.adminEmail,
                   })
                 );
+                agenciesLoadedRef.current = true;
                 setAgencies(portalAgencies);
                 setSelectedAgencyId((prev) =>
                   prev || portalAgencies[0]?._id || ""
@@ -313,8 +317,27 @@ export function DomainsClient({
         setRefreshing(false);
       }
     },
-    [searchQuery, statusFilter, agencyFilter, isSuperAdmin, agencies.length]
+    [searchQuery, statusFilter, agencyFilter, isSuperAdmin, showTrash]
   );
+
+  const handleRestoreDomain = async (domain: DomainItem) => {
+    setBusyDomainId(domain._id);
+    try {
+      const res = await fetch(`/api/domains/${domain._id}/restore`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore domain");
+      }
+      toast.success(`Restored ${domain.hostname}`);
+      await fetchDomainsAndAgencies(true);
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring domain");
+    } finally {
+      setBusyDomainId(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -324,17 +347,15 @@ export function DomainsClient({
   }, [fetchDomainsAndAgencies]);
 
   useEffect(() => {
-    if (!showHelp && !showPrimaryHelp && !showTablePrimaryHelp) return;
+    if (!activeInfoPopup) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setShowHelp(false);
-        setShowPrimaryHelp(false);
-        setShowTablePrimaryHelp(false);
+        setActiveInfoPopup(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showHelp, showPrimaryHelp, showTablePrimaryHelp]);
+  }, [activeInfoPopup]);
 
   const handleAddDomain = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -352,7 +373,7 @@ export function DomainsClient({
 
     setSubmitting(true);
     try {
-      const normalized = normalizeClientHostname(hostname);
+      const normalized = normalizeHostname(hostname);
       const body: Record<string, any> = {
         hostname: normalized,
         isPrimary: isPrimaryNew,
@@ -367,6 +388,10 @@ export function DomainsClient({
         body: JSON.stringify(body),
       });
       const json = await res.json();
+
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
 
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to add custom domain");
@@ -434,6 +459,21 @@ export function DomainsClient({
     }
   };
 
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setHostname("");
+    setIsPrimaryNew(false);
+    setHostnameTouched(false);
+    setFormSubmitted(false);
+    toast.success("Custom domain restored successfully.");
+    await fetchDomainsAndAgencies(true);
+  });
+
   const handleDeleteDomain = async (domain: DomainItem) => {
     setBusyDomainId(domain._id);
     try {
@@ -493,11 +533,11 @@ export function DomainsClient({
         <div className="flex items-center gap-2 self-start">
           <button
             type="button"
-            onClick={() => setShowHelp((prev) => !prev)}
-            aria-expanded={showHelp}
-            aria-controls={helpCardId}
+            onClick={() => setActiveInfoPopup("how-it-works")}
+            aria-expanded={activeInfoPopup === "how-it-works"}
+            aria-controls={infoPopupId}
             className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-              showHelp
+              activeInfoPopup === "how-it-works"
                 ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
@@ -520,94 +560,6 @@ export function DomainsClient({
           </button>
         </div>
       </div>
-
-      {/* How Custom Domains Work Explanation Card */}
-      {showHelp && (
-        <section
-          id={helpCardId}
-          aria-labelledby="how-custom-domains-work-heading"
-          className="rounded-xl border border-blue-200 bg-blue-50/40 p-5 shadow-sm"
-        >
-          <div className="flex items-start justify-between gap-4 border-b border-blue-100 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
-                <HelpCircle className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div>
-                <h2
-                  id="how-custom-domains-work-heading"
-                  className="text-base font-semibold text-slate-900"
-                >
-                  How Custom Domains Work
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Quick guide to binding, managing, and launching agency portals on custom hostnames.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowHelp(false)}
-              aria-label="Close How Custom Domains Work guide"
-              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-blue-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="rounded-lg border border-slate-200/80 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                What Custom Domains Do
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Serve an agency&apos;s published property listings directly on their own domain (e.g.,{" "}
-                <span className="font-mono text-slate-800">www.abcrealty.in</span>) without redirecting to the platform URL, with strict tenant isolation so visitors only see that agency&apos;s listings and inquiries.
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-200/80 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Primary vs Secondary
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Multiple domains can belong to one agency, but only one can be{" "}
-                <span className="font-semibold text-slate-800">Primary</span> (the main/canonical domain). Secondary domains still serve the agency&apos;s listings. Clicking{" "}
-                <span className="font-semibold text-slate-800">Set Primary</span> promotes a domain and demotes the previous one.
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-200/80 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Active vs Inactive
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Only <span className="font-semibold text-slate-800">Active</span> domains resolve for visitors. Clicking{" "}
-                <span className="font-semibold text-slate-800">Deactivate</span> pauses a domain without deleting it so you can reactivate it anytime.
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-200/80 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Setup Steps
-              </h3>
-              <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-600">
-                <li>Assign the domain to an agency here.</li>
-                <li>
-                  Ensure properties are marked{" "}
-                  <span className="font-medium text-slate-800">Available</span> &amp;{" "}
-                  <span className="font-medium text-slate-800">Published on Website</span>.
-                </li>
-                <li>
-                  Infrastructure team points DNS + reverse proxy (
-                  <span className="font-mono text-slate-800">Host</span> /{" "}
-                  <span className="font-mono text-slate-800">X-Forwarded-Host</span>) + SSL.
-                </li>
-              </ol>
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -641,6 +593,7 @@ export function DomainsClient({
       </div>
 
       {/* Add Custom Domain Card */}
+      {canCreate && (
       <section
         aria-labelledby="add-domain-heading"
         className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -806,13 +759,13 @@ export function DomainsClient({
               </label>
               <button
                 type="button"
-                onClick={() => setShowPrimaryHelp((prev) => !prev)}
-                aria-expanded={showPrimaryHelp}
-                aria-controls={primaryHelpId}
+                onClick={() => setActiveInfoPopup("primary")}
+                aria-expanded={activeInfoPopup === "primary"}
+                aria-controls={infoPopupId}
                 aria-label="What does primary domain mean?"
                 title="What does primary domain mean?"
                 className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-xs transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                  showPrimaryHelp
+                  activeInfoPopup === "primary"
                     ? "border-blue-300 bg-blue-50 text-blue-700"
                     : "border-slate-300 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                 }`}
@@ -820,19 +773,10 @@ export function DomainsClient({
                 <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
-            {showPrimaryHelp && (
-              <div
-                id={primaryHelpId}
-                role="note"
-                className="mt-2 max-w-xl rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-slate-700"
-              >
-                <span className="font-semibold text-slate-900">Primary domain:</span>{" "}
-                The agency&apos;s main/canonical domain. Only one domain per agency can be Primary—setting a new Primary automatically demotes the previous one to Secondary, while Secondary domains continue serving the agency&apos;s listings.
-              </div>
-            )}
           </div>
         </form>
       </section>
+      )}
 
       {/* Domains Table Card */}
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -857,6 +801,11 @@ export function DomainsClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <TrashToggleButton
+              showTrash={showTrash}
+              onToggle={() => setShowTrash((v) => !v)}
+              className="h-9 px-3 text-xs"
+            />
             {isSuperAdmin && (
               <div className="flex items-center gap-1.5">
                 <Building2 className="h-4 w-4 text-slate-400" aria-hidden="true" />
@@ -899,29 +848,6 @@ export function DomainsClient({
             </div>
           </div>
         </div>
-
-        {showTablePrimaryHelp && (
-          <div
-            id={tablePrimaryHelpId}
-            role="note"
-            className="flex items-start justify-between gap-3 border-b border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-700"
-          >
-            <p>
-              <span className="font-semibold text-slate-900">Primary Status:</span>{" "}
-              Each agency can have one <span className="font-semibold text-slate-900">Primary</span> (main/canonical) domain.{" "}
-              <span className="font-semibold text-slate-900">Secondary</span> domains still serve the agency&apos;s published listings, and clicking{" "}
-              <span className="font-semibold text-slate-900">Set Primary</span> promotes a domain while demoting the previous Primary.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowTablePrimaryHelp(false)}
-              aria-label="Close Primary Status explanation"
-              className="shrink-0 rounded p-0.5 text-slate-500 transition hover:bg-blue-100 hover:text-slate-800"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        )}
 
         {/* Responsive Semantic Table Region */}
         <div
@@ -973,13 +899,13 @@ export function DomainsClient({
                       <span>Primary Status</span>
                       <button
                         type="button"
-                        onClick={() => setShowTablePrimaryHelp((prev) => !prev)}
-                        aria-expanded={showTablePrimaryHelp}
-                        aria-controls={tablePrimaryHelpId}
+                        onClick={() => setActiveInfoPopup("primary")}
+                        aria-expanded={activeInfoPopup === "primary"}
+                        aria-controls={infoPopupId}
                         aria-label="Explain Primary Status"
                         title="Explain Primary Status"
                         className={`inline-flex h-4 w-4 items-center justify-center rounded-full border transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                          showTablePrimaryHelp
+                          activeInfoPopup === "primary"
                             ? "border-blue-300 bg-blue-50 text-blue-700"
                             : "border-slate-300 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                         }`}
@@ -1101,46 +1027,68 @@ export function DomainsClient({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {!domain.isPrimary && (
+                        {showTrash ? (
+                          (canCreate || canDelete) ? (
                             <button
                               type="button"
-                              onClick={() => handleSetPrimary(domain)}
+                              onClick={() => handleRestoreDomain(domain)}
                               disabled={isBusy}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
                             >
-                              <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Set Primary</span>
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{isBusy ? "Restoring…" : "Restore"}</span>
                             </button>
-                          )}
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )
+                        ) : canEdit || canDelete ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {canEdit && !domain.isPrimary && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPrimary(domain)}
+                                disabled={isBusy}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Set Primary</span>
+                              </button>
+                            )}
 
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(domain)}
-                            disabled={isBusy}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                              domain.isActive
-                                ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                            }`}
-                          >
-                            <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {domain.isActive ? "Deactivate" : "Activate"}
-                            </span>
-                          </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(domain)}
+                                disabled={isBusy}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                                  domain.isActive
+                                    ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                }`}
+                              >
+                                <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  {domain.isActive ? "Deactivate" : "Activate"}
+                                </span>
+                              </button>
+                            )}
 
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteDomain(domain)}
-                            disabled={isBusy}
-                            aria-label={`Remove ${domain.hostname}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/60 px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Remove</span>
-                          </button>
-                        </div>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDomain(domain)}
+                                disabled={isBusy}
+                                aria-label={`Remove ${domain.hostname}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/60 px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Remove</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1150,6 +1098,146 @@ export function DomainsClient({
           )}
         </div>
       </section>
+
+      {/* In-Page Help Popup Modal */}
+      {activeInfoPopup && (
+        <div
+          id={infoPopupId}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="domain-help-popup-title"
+          onClick={() => setActiveInfoPopup(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full rounded-xl border border-slate-200 bg-white p-6 shadow-xl ${
+              activeInfoPopup === "how-it-works" ? "max-w-2xl" : "max-w-md"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 border border-blue-100">
+                  <HelpCircle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3
+                    id="domain-help-popup-title"
+                    className="text-base font-semibold text-slate-900"
+                  >
+                    {activeInfoPopup === "how-it-works"
+                      ? "How Custom Domains Work"
+                      : "Primary vs Secondary Domain"}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {activeInfoPopup === "how-it-works"
+                      ? "Quick guide to binding, managing, and launching agency portals."
+                      : "How primary and secondary domains work for an agency."}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveInfoPopup(null)}
+                aria-label="Close help popup"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {activeInfoPopup === "primary" ? (
+              <div className="mt-4 space-y-3 text-sm text-slate-600">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
+                  <p className="font-semibold text-slate-900 text-xs uppercase tracking-wider">
+                    Primary Domain
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                    The agency&apos;s main/canonical domain. Only{" "}
+                    <span className="font-semibold text-slate-900">one domain per agency</span>{" "}
+                    can be marked Primary. Clicking{" "}
+                    <span className="font-semibold text-slate-900">Set Primary</span> promotes a
+                    domain and automatically demotes the previous Primary to Secondary.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <p className="font-semibold text-slate-900 text-xs uppercase tracking-wider">
+                    Secondary Domains
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                    Additional domains assigned to the same agency (e.g.{" "}
+                    <span className="font-mono text-slate-800">www.</span> or alternate URLs). Both
+                    Primary and Secondary domains serve the agency&apos;s published listings as long
+                    as they are <span className="font-semibold text-slate-900">Active</span>.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+                    What Custom Domains Do
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Serve an agency&apos;s published property listings directly on their own domain
+                    (e.g., <span className="font-mono text-slate-800">www.abcrealty.in</span>)
+                    without redirecting to the platform URL, with strict tenant isolation.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+                    Primary vs Secondary
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    An agency can have multiple domains, with one{" "}
+                    <span className="font-semibold text-slate-800">Primary</span> domain.
+                    Secondary domains still serve listings;{" "}
+                    <span className="font-semibold text-slate-800">Set Primary</span> promotes one
+                    and demotes the previous.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+                    Active vs Inactive
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Only <span className="font-semibold text-slate-800">Active</span> domains
+                    resolve for visitors. <span className="font-semibold text-slate-800">Deactivate</span>{" "}
+                    pauses a domain without deleting it.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900">
+                    Setup Steps
+                  </h4>
+                  <ol className="mt-1 list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-600">
+                    <li>Assign the domain to an agency here.</li>
+                    <li>Ensure properties are Available &amp; Published on Website.</li>
+                    <li>
+                      Infra points DNS + reverse proxy (
+                      <span className="font-mono text-slate-800">Host</span> /{" "}
+                      <span className="font-mono text-slate-800">X-Forwarded-Host</span>) + SSL.
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveInfoPopup(null)}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteDomain && (
@@ -1210,6 +1298,13 @@ export function DomainsClient({
           </div>
         </div>
       )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

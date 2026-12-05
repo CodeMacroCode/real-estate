@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth/session';
 import { hasPermission } from '@/policies/permissionPolicy';
-import { getUserById, updateUser } from '@/services/userService';
+import { getUserById, updateUser, deleteUser } from '@/services/userService';
 import { updateUserSchema, formatZodError } from '@/lib/validation/schemas';
 import { jsonResponse, errorResponse } from '@/lib/apiResponse';
 import { User } from '@/models/User';
@@ -159,6 +159,69 @@ export async function PUT(
     console.error(`PUT /api/users/${id} error:`, error);
     const msg = error.message || 'Failed to update user';
     if (msg.includes('forbidden') || msg.includes('Forbidden') || msg.includes('Self-escalation')) {
+      return errorResponse(msg, 403);
+    }
+    if (msg.includes('not found') || msg.includes('Not found')) {
+      return errorResponse(msg, 404);
+    }
+    return errorResponse(msg, 400);
+  }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const authContext = await getAuthenticatedContext(req);
+    if (!authContext) {
+      return errorResponse('Unauthorized', 401);
+    }
+
+    if (!hasPermission(authContext.role, 'staff_users', 'delete')) {
+      return errorResponse('Forbidden: You lack permission to delete users', 403);
+    }
+
+    const isSuperAdmin = authContext.role.slug === 'super_admin';
+    const isAdmin = authContext.role.slug === 'admin';
+
+    const existingUser = await User.findById(id).populate('roleId');
+    if (!existingUser) {
+      return errorResponse('User not found', 404);
+    }
+
+    const targetRoleSlug = (existingUser.roleId as any)?.slug;
+    if (targetRoleSlug === 'super_admin') {
+      return errorResponse('Forbidden: Super Admin accounts cannot be deleted', 403);
+    }
+
+    if (id === authContext.user._id.toString()) {
+      return errorResponse('Forbidden: You cannot delete your own account', 403);
+    }
+
+    if (isAdmin && existingUser.parentAdminId?.toString() !== authContext.user._id.toString()) {
+      return errorResponse('Forbidden: You can only delete users within your delegated sub-roles', 403);
+    }
+
+    if (!isSuperAdmin && !isAdmin && existingUser.parentAdminId?.toString() !== authContext.user.parentAdminId?.toString()) {
+      return errorResponse('Forbidden: Cross-agency deletion is not permitted', 403);
+    }
+
+    await deleteUser(id, {
+      userId: authContext.user._id,
+      employeeId: authContext.user.employeeId,
+      name: authContext.user.name,
+      email: authContext.user.email,
+      roleSlug: authContext.role.slug,
+    });
+
+    return jsonResponse({ message: 'User moved to Trash successfully' });
+  } catch (error: any) {
+    const { id } = await params;
+    console.error(`DELETE /api/users/${id} error:`, error);
+    const msg = error.message || 'Failed to delete user';
+    if (msg.includes('forbidden') || msg.includes('Forbidden') || msg.includes('cannot be deleted')) {
       return errorResponse(msg, 403);
     }
     if (msg.includes('not found') || msg.includes('Not found')) {

@@ -24,40 +24,40 @@ export async function getWebsiteSettingsByAdminId(adminId: string) {
     );
   }
 
-  // Fallback to initial defaults populated from User model if available
+  // Fallback to clean blank defaults (no pre-filled copy text)
   const adminUser = await User.findById(adminId).lean();
   const defaultObj = {
     adminId: adminId.toString(),
     branding: {
       companyName:
-        adminUser?.agencyName || adminUser?.name || "Real Estate Agency",
-      tagline: "RERA Verified Real Estate Advisory & Brokerage",
+        adminUser?.agencyName || adminUser?.name || "",
+      tagline: "",
       logoUrl: "",
     },
     hero: {
-      eyebrowText: "OFFICIAL REAL ESTATE GAZETTE",
-      headline: "Find a home with the paperwork already in order.",
-      subheadline:
-        "Direct buyer exchange featuring RERA-sanctioned apartments, clear-title agricultural & NA layouts, and verified freehold residences.",
+      eyebrowText: "",
+      headline: "",
+      subheadline: "",
       bannerType: "default_svg",
       customBannerUrl: "",
-      trustBadges: [
-        { label: "RERA Registered Listings" },
-        { label: "Zero Phantom Listings" },
-      ],
+      coverImageUrl: "",
+      coverAspectRatio: "auto",
+      coverImageOpacity: 100,
+      coverOverlayOpacity: 60,
+      trustBadges: [],
     },
     contact: {
-      address: "Civil Lines, Wardha Road Junction, Nagpur, Maharashtra 440001",
-      city: "Nagpur",
-      pincode: "440001",
-      phone: "+91 (0712) 256-8900",
+      address: "",
+      city: "",
+      pincode: "",
+      phone: "",
       alternatePhone: "",
-      email: adminUser?.email || "contact@propertyportal.in",
+      email: "",
       whatsappNumber: "",
       googleMapsEmbedUrl: "",
-      workingHours: "Mon - Sat: 9:30 AM - 7:00 PM",
-      latitude: 21.1278,
-      longitude: 79.1396,
+      workingHours: "",
+      latitude: undefined,
+      longitude: undefined,
     },
     socialLinks: {
       facebook: "",
@@ -73,17 +73,32 @@ export async function getWebsiteSettingsByAdminId(adminId: string) {
       paperColor: "#f6f2ea",
     },
     regulatory: {
-      badgeText: "MahaRERA Approved Partner",
+      badgeText: "",
       registrationNumber: "",
       disclaimerText: "",
     },
     footer: {
-      aboutText:
-        "Official verified customer property exchange. Curating 100% RERA-registered developments, clean-titled freeholds, and verified residential plots with full documentation scrutiny.",
-      copyrightText: `© ${new Date().getFullYear()} ${
-        adminUser?.agencyName || adminUser?.name || "Real Estate Agency"
-      }. All rights reserved.`,
+      aboutText: "",
+      copyrightText: "",
+      logoUrl: "",
     },
+    aboutUs: {
+      eyebrowText: "",
+      headline: "",
+      story: "",
+      missionTitle: "",
+      missionDescription: "",
+      visionTitle: "",
+      visionDescription: "",
+      bannerImageUrl: "",
+      yearsExperience: "",
+      propertiesSoldCount: "",
+      happyClientsCount: "",
+      teamSizeCount: "",
+      highlights: [],
+    },
+    newsItems: [],
+    homeTemplate: "default",
   };
 
   return JSON.parse(JSON.stringify(defaultObj));
@@ -94,20 +109,83 @@ export async function upsertWebsiteSettings(
   payload: Partial<IWebsiteSettingDocument>,
 ) {
   await connectToDatabase();
+  const existingHero = (payload.hero || {}) as Partial<IWebsiteSettingDocument["hero"]>;
+  const normalizedHero = {
+    eyebrowText: existingHero.eyebrowText ?? "",
+    headline: existingHero.headline ?? "",
+    subheadline: existingHero.subheadline ?? "",
+    bannerType: existingHero.bannerType || "default_svg",
+    customBannerUrl: existingHero.customBannerUrl ?? "",
+    coverImageUrl: existingHero.coverImageUrl ?? "",
+    coverAspectRatio: existingHero.coverAspectRatio || "auto",
+    coverImageOpacity:
+      typeof existingHero.coverImageOpacity === "number"
+        ? existingHero.coverImageOpacity
+        : 100,
+    coverOverlayOpacity:
+      typeof existingHero.coverOverlayOpacity === "number"
+        ? existingHero.coverOverlayOpacity
+        : 60,
+    trustBadges: Array.isArray(existingHero.trustBadges)
+      ? existingHero.trustBadges
+      : [],
+  };
+
+  const existingAbout = (payload.aboutUs || {}) as Partial<
+    NonNullable<IWebsiteSettingDocument["aboutUs"]>
+  >;
+  const normalizedAboutUs = {
+    eyebrowText: existingAbout.eyebrowText ?? "",
+    headline: existingAbout.headline ?? "",
+    story: existingAbout.story ?? "",
+    missionTitle: existingAbout.missionTitle ?? "",
+    missionDescription: existingAbout.missionDescription ?? "",
+    visionTitle: existingAbout.visionTitle ?? "",
+    visionDescription: existingAbout.visionDescription ?? "",
+    bannerImageUrl: existingAbout.bannerImageUrl ?? "",
+    yearsExperience: existingAbout.yearsExperience ?? "",
+    propertiesSoldCount: existingAbout.propertiesSoldCount ?? "",
+    happyClientsCount: existingAbout.happyClientsCount ?? "",
+    teamSizeCount: existingAbout.teamSizeCount ?? "",
+    highlights: Array.isArray(existingAbout.highlights)
+      ? existingAbout.highlights.map((h) => ({
+          title: h?.title ?? "",
+          description: h?.description ?? "",
+        }))
+      : [],
+  };
+
+  const normalizedNewsItems = Array.isArray(payload.newsItems)
+    ? payload.newsItems
+        .map((item) => ({
+          title: String(item?.title || "").trim(),
+          category: String(item?.category || "").trim(),
+          url: String(item?.url || "").trim(),
+        }))
+        .filter((item) => Boolean(item.url || item.title))
+        .slice(0, 5)
+    : [];
+
+  const normalizedHomeTemplate =
+    payload.homeTemplate === "template1" ? "template1" : "default";
+
   const updated = await WebsiteSetting.findOneAndUpdate(
     { adminId: new mongoose.Types.ObjectId(adminId) },
     {
       $set: {
         branding: payload.branding,
-        hero: payload.hero,
+        hero: normalizedHero,
         contact: payload.contact,
         socialLinks: payload.socialLinks,
         theme: payload.theme,
         regulatory: payload.regulatory,
         footer: payload.footer,
+        aboutUs: normalizedAboutUs,
+        newsItems: normalizedNewsItems,
+        homeTemplate: normalizedHomeTemplate,
       },
     },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    { new: true, upsert: true, setDefaultsOnInsert: true, strict: false },
   ).lean();
 
   return updated;

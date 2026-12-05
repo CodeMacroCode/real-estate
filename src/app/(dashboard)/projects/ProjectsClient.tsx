@@ -29,11 +29,18 @@ import {
   X,
   ChevronLeft,
   Loader2,
+  FileText,
+  RotateCcw,
 } from "lucide-react";
+import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrProjectItem } from "@/services/projectService";
 import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
+import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
+import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import {
   Table,
   TableHeader,
@@ -44,6 +51,19 @@ import {
 } from "@/components/ui/table";
 import { SearchSelect, SearchOption } from "@/components/ui/SearchSelect";
 import { DateRangeFilter } from "@/app/componets/ui/DateRangeFilter";
+import {
+  ExportReportFormat,
+  ExportReportMenu,
+} from "@/components/ui/ExportReportMenu";
+import { fetchAllPaginatedExportItems } from "@/lib/export/tabularReportExport";
+import {
+  ExportableProject,
+  exportProjectsReport,
+} from "@/lib/export/realEstateModuleExports";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { hasPermission } from "@/policies/permissionPolicy";
+import { RestorePromptModal } from "@/components/ui/RestorePromptModal";
+import { useRestorePrompt } from "@/hooks/useRestorePrompt";
 
 interface ProjectsClientProps {
   initialProjects: SsrProjectItem[];
@@ -68,12 +88,36 @@ export function ProjectsClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const { role } = useAuth();
+  const canCreateProject = hasPermission(role, "projects", "create");
+  const canEditProject = hasPermission(role, "projects", "edit");
+  const canDeleteProject = hasPermission(role, "projects", "delete");
+  const canExportProject = hasPermission(role, "projects", "export");
+  const canPublishProject = hasPermission(role, "projects", "publish");
+  const showTrash = searchParams.get("deleted") === "true";
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const {
+    pendingRestore,
+    restoring,
+    checkSoftDeletedConflict,
+    confirmRestore,
+    cancelRestore,
+  } = useRestorePrompt(async () => {
+    setIsCreateModalOpen(false);
+    toast.success("Project restored successfully");
+    startTransition(() => {
+      router.refresh();
+    });
+  });
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [projectTypeFilter, setProjectTypeFilter] = useState(searchParams.get("projectType") || "ALL");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("constructionStatus") || "ALL");
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] =
+    useState<ExportReportFormat | null>(null);
   const [isStructureModalOpen, setIsStructureModalOpen] = useState(false);
   const [selectedStructureData, setSelectedStructureData] = useState<any>(null);
   const [loadingStructure, setLoadingStructure] = useState(false);
@@ -169,6 +213,8 @@ export function ProjectsClient({
     constructionStatus: "Under Construction",
     city: "Bengaluru",
     address: "",
+    googleMapsEmbedUrl: "",
+    socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
     furnishing: "Unfurnished",
@@ -190,6 +236,8 @@ export function ProjectsClient({
     constructionStatus: "Under Construction",
     city: "Bengaluru",
     address: "",
+    googleMapsEmbedUrl: "",
+    socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
     furnishing: "Unfurnished",
@@ -199,6 +247,18 @@ export function ProjectsClient({
   const [editCoverImage, setEditCoverImage] = useState<string>("");
   const [editProjectImages, setEditProjectImages] = useState<string[]>([]);
   const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
+  const [uploadedBrochureUrl, setUploadedBrochureUrl] = useState<string>("");
+  const [editBrochureUrl, setEditBrochureUrl] = useState<string>("");
+  const [imageUploadProgress, setImageUploadProgress] = useState<number | null>(null);
+  const [editImageUploadProgress, setEditImageUploadProgress] = useState<number | null>(null);
+  const [brochureUploadProgress, setBrochureUploadProgress] = useState<number | null>(null);
+  const [editBrochureUploadProgress, setEditBrochureUploadProgress] = useState<number | null>(null);
+  const [isUploadingBrochure, setIsUploadingBrochure] = useState(false);
+  const [isUploadingEditBrochure, setIsUploadingEditBrochure] = useState(false);
+  const [brochurePreviewModal, setBrochurePreviewModal] = useState<{
+    title: string;
+    url: string;
+  } | null>(null);
   const [togglingPublishProjectId, setTogglingPublishProjectId] = useState<string | null>(null);
 
   // Unit Status & Transaction Management Modal State
@@ -224,29 +284,49 @@ export function ProjectsClient({
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsUploadingImage(true);
+    setImageUploadProgress(0);
     try {
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const data = new FormData();
-        data.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: data,
+      const fileArr = Array.from(files);
+      const urls: string[] = [];
+      for (let i = 0; i < fileArr.length; i++) {
+        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
+          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
+          setImageUploadProgress(overall);
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || `Failed to upload ${file.name}`);
-        return json.data.fileUrl;
-      });
+        urls.push(uploaded.fileUrl);
+      }
 
-      const urls = await Promise.all(uploadPromises);
       if (!uploadedCoverImage && urls.length > 0) {
         setUploadedCoverImage(urls[0]);
       }
       setUploadedProjectImages((prev) => [...prev, ...urls]);
+      setImageUploadProgress(100);
       toast.success(`${urls.length} image(s) uploaded successfully`);
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingImage(false);
+      setTimeout(() => setImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleBrochureUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setIsUploadingBrochure(true);
+    setBrochureUploadProgress(0);
+    try {
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setBrochureUploadProgress(pct);
+      });
+      setUploadedBrochureUrl(uploaded.fileUrl);
+      setBrochureUploadProgress(100);
+      toast.success("Project brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Brochure upload failed");
+    } finally {
+      setIsUploadingBrochure(false);
+      setTimeout(() => setBrochureUploadProgress(null), 600);
     }
   };
 
@@ -255,7 +335,8 @@ export function ProjectsClient({
     newType?: string,
     newStatus?: string,
     startDate?: string | null,
-    endDate?: string | null
+    endDate?: string | null,
+    newDeleted?: boolean
   ) => {
     const s = newSearch !== undefined ? newSearch : search;
     const t = newType !== undefined ? newType : projectTypeFilter;
@@ -280,11 +361,35 @@ export function ProjectsClient({
       else params.delete("endDate");
     }
 
+    if (newDeleted !== undefined) {
+      if (newDeleted) params.set("deleted", "true");
+      else params.delete("deleted");
+    }
+
     params.set("page", "1");
 
     startTransition(() => {
       router.push(`/projects?${params.toString()}`);
     });
+  };
+
+  const handleRestoreProject = async (p: SsrProjectItem) => {
+    setRestoringId(p._id);
+    try {
+      const res = await fetch(`/api/projects/${p._id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to restore project");
+      }
+      toast.success("Project restored successfully");
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Error restoring project");
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   const handleOpenStructure = async (p: SsrProjectItem) => {
@@ -340,6 +445,11 @@ export function ProjectsClient({
       constructionStatus: p.constructionStatus,
       city: p.location?.city || "Bengaluru",
       address: p.location?.address || "",
+      googleMapsEmbedUrl: (p.location as any)?.googleMapsEmbedUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        p.socialMediaUrls,
+        p.socialMediaUrl,
+      ),
       reraNumber: p.reraNumber || "",
       carpetArea: (p as any).carpetArea ? String((p as any).carpetArea) : "",
       furnishing: (p as any).furnishing || "Unfurnished",
@@ -349,6 +459,7 @@ export function ProjectsClient({
     const imgs = p.images || [];
     setEditCoverImage(p.coverImage || imgs[0] || "");
     setEditProjectImages(imgs.length > 0 ? imgs : p.coverImage ? [p.coverImage] : []);
+    setEditBrochureUrl(p.brochureUrl || "");
     refreshMasterOptions();
     setIsEditModalOpen(true);
   };
@@ -356,29 +467,49 @@ export function ProjectsClient({
   const handleEditFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsUploadingEditImage(true);
+    setEditImageUploadProgress(0);
     try {
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const data = new FormData();
-        data.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: data,
+      const fileArr = Array.from(files);
+      const urls: string[] = [];
+      for (let i = 0; i < fileArr.length; i++) {
+        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
+          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
+          setEditImageUploadProgress(overall);
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || `Failed to upload ${file.name}`);
-        return json.data.fileUrl;
-      });
+        urls.push(uploaded.fileUrl);
+      }
 
-      const urls = await Promise.all(uploadPromises);
       if (!editCoverImage && urls.length > 0) {
         setEditCoverImage(urls[0]);
       }
       setEditProjectImages((prev) => [...prev, ...urls]);
+      setEditImageUploadProgress(100);
       toast.success(`${urls.length} image(s) uploaded successfully`);
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingEditImage(false);
+      setTimeout(() => setEditImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleEditBrochureUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setIsUploadingEditBrochure(true);
+    setEditBrochureUploadProgress(0);
+    try {
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setEditBrochureUploadProgress(pct);
+      });
+      setEditBrochureUrl(uploaded.fileUrl);
+      setEditBrochureUploadProgress(100);
+      toast.success("Project brochure uploaded successfully");
+    } catch (err: any) {
+      toast.error(err.message || "Brochure upload failed");
+    } finally {
+      setIsUploadingEditBrochure(false);
+      setTimeout(() => setEditBrochureUploadProgress(null), 600);
     }
   };
 
@@ -403,10 +534,14 @@ export function ProjectsClient({
           location: {
             city: editFormData.city,
             address: editFormData.address,
+            googleMapsEmbedUrl: editFormData.googleMapsEmbedUrl?.trim() || "",
           },
           media: {
             coverImage: editCoverImage || editProjectImages[0] || "",
             images: editProjectImages,
+            brochureUrl: editBrochureUrl || "",
+            socialMediaUrl: editFormData.socialMediaUrls[0] || "",
+            socialMediaUrls: editFormData.socialMediaUrls,
           },
         }),
       });
@@ -516,23 +651,34 @@ export function ProjectsClient({
         body: JSON.stringify({
           ...formData,
           carpetArea: formData.carpetArea ? Number(formData.carpetArea) : undefined,
-          location: { address: formData.address, city: formData.city },
+          location: {
+            address: formData.address,
+            city: formData.city,
+            googleMapsEmbedUrl: formData.googleMapsEmbedUrl?.trim() || "",
+          },
           amenities: formData.amenities,
           furnishing: formData.furnishing,
           media: {
             coverImage: uploadedCoverImage || uploadedProjectImages[0] || "",
             images: uploadedProjectImages,
+            brochureUrl: uploadedBrochureUrl || "",
+            socialMediaUrl: formData.socialMediaUrls[0] || "",
+            socialMediaUrls: formData.socialMediaUrls,
           },
         }),
       });
 
       const json = await res.json();
+      if (checkSoftDeletedConflict(res.status, json)) {
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Failed to create project");
 
       toast.success(`Project ${json.data.projectId} created successfully`);
       setIsCreateModalOpen(false);
       setUploadedCoverImage("");
       setUploadedProjectImages([]);
+      setUploadedBrochureUrl("");
       setFormData({
         name: "",
         developerName: "",
@@ -540,6 +686,8 @@ export function ProjectsClient({
         constructionStatus: projectStatusSelectOptions[0]?.label || "Under Construction",
         city: "Bengaluru",
         address: "",
+        googleMapsEmbedUrl: "",
+        socialMediaUrls: [],
         reraNumber: "",
         carpetArea: "",
         furnishing: "Unfurnished",
@@ -597,6 +745,65 @@ export function ProjectsClient({
     }
   };
 
+  const handleExportReport = async (format: ExportReportFormat) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const exportRows: ExportableProject[] =
+        pagination.total <= initialProjects.length && initialProjects.length > 0
+          ? initialProjects
+          : await fetchAllPaginatedExportItems<ExportableProject>(
+              async (pageNum, pageLimit) => {
+                const params = new URLSearchParams(searchParams.toString());
+                params.set("page", String(pageNum));
+                params.set("limit", String(pageLimit));
+                const res = await fetch(`/api/projects?${params.toString()}`);
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                  throw new Error(
+                    json.error || "Failed to load projects for export",
+                  );
+                }
+                const meta = json.meta || json.pagination || {};
+                return {
+                  items: json.data || [],
+                  totalPages: meta.totalPages || 1,
+                };
+              },
+            );
+
+      if (exportRows.length === 0) {
+        toast.error("No projects match the current filters to export");
+        return;
+      }
+
+      const activeFilters = [
+        projectTypeFilter !== "ALL" ? `Type: ${projectTypeFilter}` : "",
+        statusFilter !== "ALL" ? `Stage: ${statusFilter}` : "",
+        search.trim() ? `Search: "${search.trim()}"` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      exportProjectsReport(format, exportRows, {
+        generatedBy: currentUser?.name || "System",
+        filterSummary: activeFilters || "All Projects",
+      });
+
+      const label =
+        format === "csv" ? "CSV" : format === "excel" ? "Excel" : "PDF";
+      toast.success(
+        `Exported ${exportRows.length} project(s) to ${label} successfully!`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to export projects",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -611,17 +818,37 @@ export function ProjectsClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            refreshMasterOptions();
-            setIsCreateModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-        >
-          <Plus className="size-4" />
-          Create New Project
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TrashToggleButton
+            showTrash={showTrash}
+            onToggle={() =>
+              handleFilterChange(undefined, undefined, undefined, undefined, undefined, !showTrash)
+            }
+            className="h-9 px-3 text-xs"
+          />
+
+          {canExportProject && (
+            <ExportReportMenu
+              onExport={handleExportReport}
+              exportingFormat={exportingFormat}
+              disabled={isPending}
+            />
+          )}
+
+          {canCreateProject && !showTrash && (
+            <button
+              type="button"
+              onClick={() => {
+                refreshMasterOptions();
+                setIsCreateModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-2 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <Plus className="size-4" />
+              Create New Project
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -809,32 +1036,53 @@ export function ProjectsClient({
                   </TableCell>
                   <TableCell className="text-center whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={togglingPublishProjectId === p._id}
-                        onClick={() => handleTogglePublish(p)}
-                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                          p.isPublishedOnWebsite
-                            ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
-                            : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
-                        }`}
-                        title={p.isPublishedOnWebsite ? "Click to take project offline" : "Click to publish project to website portal"}
-                      >
-                        {togglingPublishProjectId === p._id ? (
-                          <Loader2 className="size-3 animate-spin text-current" />
-                        ) : (
+                      {canPublishProject ? (
+                        <button
+                          type="button"
+                          disabled={togglingPublishProjectId === p._id}
+                          onClick={() => handleTogglePublish(p)}
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                            p.isPublishedOnWebsite
+                              ? "text-emerald-700 bg-emerald-50 border-emerald-300 hover:bg-emerald-100"
+                              : "text-slate-500 bg-slate-50 border-slate-200 hover:bg-slate-100"
+                          }`}
+                          title={p.isPublishedOnWebsite ? "Click to take project offline" : "Click to publish project to website portal"}
+                        >
+                          {togglingPublishProjectId === p._id ? (
+                            <Loader2 className="size-3 animate-spin text-current" />
+                          ) : (
+                            <Globe className={`size-3 ${p.isPublishedOnWebsite ? "text-emerald-600" : "text-slate-400"}`} />
+                          )}
+                          {togglingPublishProjectId === p._id
+                            ? "Updating..."
+                            : p.isPublishedOnWebsite
+                              ? "Live on Web"
+                              : "Offline"}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                            p.isPublishedOnWebsite
+                              ? "text-emerald-700 bg-emerald-50 border-emerald-300"
+                              : "text-slate-500 bg-slate-50 border-slate-200"
+                          }`}
+                        >
                           <Globe className={`size-3 ${p.isPublishedOnWebsite ? "text-emerald-600" : "text-slate-400"}`} />
-                        )}
-                        {togglingPublishProjectId === p._id
-                          ? "Updating..."
-                          : p.isPublishedOnWebsite
-                            ? "Live on Web"
-                            : "Offline"}
-                      </button>
+                          {p.isPublishedOnWebsite ? "Live on Web" : "Offline"}
+                        </span>
+                      )}
 
                       {p.isPublishedOnWebsite && (
                         <a
-                          href={`/portal-projects/${p.slug || p.projectId.toLowerCase()}${currentUser?.agencySlug ? `?agency=${currentUser.agencySlug}` : ""}`}
+                          href={`/portal-projects/${p.slug || p.projectId.toLowerCase()}${
+                            p.agencySlug || currentUser?.agencySlug || currentUser?.username
+                              ? `?agency=${p.agencySlug || currentUser?.agencySlug || currentUser?.username}`
+                              : p.adminId
+                                ? `?adminId=${p.adminId}`
+                                : currentUser?._id
+                                  ? `?adminId=${currentUser._id}`
+                                  : ""
+                          }`}
                           target="_blank"
                           rel="noreferrer"
                           className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
@@ -868,6 +1116,23 @@ export function ProjectsClient({
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <div className="flex items-center justify-end gap-1.5">
+                      {showTrash ? (
+                        (canCreateProject || canDeleteProject) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreProject(p)}
+                            disabled={restoringId === p._id}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
+                            title="Restore deleted project"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span>{restoringId === p._id ? "Restoring…" : "Restore"}</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                      ) : (
+                        <>
                       <Link
                         href={`/projects/${encodeURIComponent(p.slug || p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition cursor-pointer"
@@ -876,14 +1141,33 @@ export function ProjectsClient({
                         <Eye className="size-3.5" />
                         <span>Tree Structure</span>
                       </Link>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(p)}
-                        className="p-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
-                        title="Edit Project Details"
-                      >
-                        <Edit className="size-4" />
-                      </button>
+                      {p.brochureUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBrochurePreviewModal({
+                              title: p.name,
+                              url: p.brochureUrl!,
+                            })
+                          }
+                          className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded transition cursor-pointer"
+                          title="View Project Brochure (Image / PDF)"
+                        >
+                          <FileText className="size-4" />
+                        </button>
+                      )}
+                      {canEditProject && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(p)}
+                          className="p-1 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
+                          title="Edit Project Details"
+                        >
+                          <Edit className="size-4" />
+                        </button>
+                      )}
+                        </>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -1382,6 +1666,136 @@ export function ProjectsClient({
                 />
               </div>
 
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Google Maps Embed Location (Optional)
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Embed URL or &lt;iframe&gt; code
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
+                  value={formData.googleMapsEmbedUrl}
+                  onChange={(e) =>
+                    setFormData({ ...formData, googleMapsEmbedUrl: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-[11px]"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
+                </p>
+                {formData.googleMapsEmbedUrl && (
+                  <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
+                    <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
+                        <span>Map Embed Live Preview</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
+                      <iframe
+                        src={
+                          formData.googleMapsEmbedUrl.includes("<iframe")
+                            ? formData.googleMapsEmbedUrl.match(/src=["'](.*?)["']/)?.[1] || ""
+                            : formData.googleMapsEmbedUrl
+                        }
+                        width="100%"
+                        height="100%"
+                        style={{ border: 0 }}
+                        loading="lazy"
+                        title="Project Location Map Preview"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <SocialMediaLinksInput
+                value={formData.socialMediaUrls}
+                onChange={(next) =>
+                  setFormData({ ...formData, socialMediaUrls: next })
+                }
+                accentColor="blue"
+              />
+
+              {/* Project Brochure Uploader (Add Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Project Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{uploadedBrochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={(e) => handleBrochureUpload(e.target.files)}
+                      disabled={isUploadingBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {brochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{brochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${brochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {uploadedBrochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(uploadedBrochureUrl) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: formData.name || "Project",
+                            url: uploadedBrochureUrl,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUploadedBrochureUrl("")}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Project Images Uploader */}
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -1411,11 +1825,34 @@ export function ProjectsClient({
                   </label>
                 </div>
 
+                {imageUploadProgress !== null && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
+                      <span>Uploading project photos...</span>
+                      <span>{imageUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 transition-all duration-150"
+                        style={{ width: `${imageUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {uploadedProjectImages.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2">
                     {uploadedProjectImages.map((imgUrl, idx) => (
                       <div key={idx} className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group">
-                        <img src={imgUrl} alt={`Upload ${idx + 1}`} className="size-full object-cover" />
+                        <img
+                          src={imgUrl}
+                          alt={`Upload ${idx + 1}`}
+                          className="size-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                          }}
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -1654,6 +2091,136 @@ export function ProjectsClient({
                 />
               </div>
 
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Google Maps Embed Location (Optional)
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Embed URL or &lt;iframe&gt; code
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
+                  value={editFormData.googleMapsEmbedUrl}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, googleMapsEmbedUrl: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
+                </p>
+                {editFormData.googleMapsEmbedUrl && (
+                  <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
+                    <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
+                        <span>Map Embed Live Preview</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
+                      <iframe
+                        src={
+                          editFormData.googleMapsEmbedUrl.includes("<iframe")
+                            ? editFormData.googleMapsEmbedUrl.match(/src=["'](.*?)["']/)?.[1] || ""
+                            : editFormData.googleMapsEmbedUrl
+                        }
+                        width="100%"
+                        height="100%"
+                        style={{ border: 0 }}
+                        loading="lazy"
+                        title="Project Location Map Preview"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <SocialMediaLinksInput
+                value={editFormData.socialMediaUrls}
+                onChange={(next) =>
+                  setEditFormData({ ...editFormData, socialMediaUrls: next })
+                }
+                accentColor="indigo"
+              />
+
+              {/* Project Brochure Uploader (Edit Modal) */}
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-amber-600" />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        Project Brochure (Images &amp; PDF)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Available for client download after website inquiry
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer transition shrink-0">
+                    <Plus className="size-3.5" />
+                    <span>{editBrochureUrl ? "Replace Brochure" : "Upload Brochure"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic,.pdf"
+                      onChange={(e) => handleEditBrochureUpload(e.target.files)}
+                      disabled={isUploadingEditBrochure}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {editBrochureUploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700">
+                      <span>Uploading brochure...</span>
+                      <span>{editBrochureUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-amber-600 transition-all duration-150"
+                        style={{ width: `${editBrochureUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {editBrochureUrl && (
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="size-4 text-amber-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">
+                        {isPdfAsset(editBrochureUrl) ? "PDF Brochure Attached" : "Image Brochure Attached"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrochurePreviewModal({
+                            title: editFormData.name || "Project",
+                            url: editBrochureUrl,
+                          })
+                        }
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditBrochureUrl("")}
+                        className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Edit Project Images Uploader */}
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -1683,11 +2250,34 @@ export function ProjectsClient({
                   </label>
                 </div>
 
+                {editImageUploadProgress !== null && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-700">
+                      <span>Uploading project photos...</span>
+                      <span>{editImageUploadProgress}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-600 transition-all duration-150"
+                        style={{ width: `${editImageUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {editProjectImages.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-2">
                     {editProjectImages.map((imgUrl, idx) => (
                       <div key={idx} className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group">
-                        <img src={imgUrl} alt={`Project ${idx + 1}`} className="size-full object-cover" />
+                        <img
+                          src={imgUrl}
+                          alt={`Project ${idx + 1}`}
+                          className="size-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                          }}
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -2054,6 +2644,21 @@ export function ProjectsClient({
           </div>
         </div>
       )}
+      {brochurePreviewModal && (
+        <BrochurePreviewModal
+          isOpen={Boolean(brochurePreviewModal)}
+          onClose={() => setBrochurePreviewModal(null)}
+          title={brochurePreviewModal.title}
+          brochureUrl={brochurePreviewModal.url}
+        />
+      )}
+
+      <RestorePromptModal
+        pendingRestore={pendingRestore}
+        restoring={restoring}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
     </div>
   );
 }

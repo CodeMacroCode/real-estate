@@ -1,8 +1,10 @@
 import { connectToDatabase } from "@/lib/mongodb/db";
+import { resolveEffectivePropertyCategory } from "@/lib/propertyFormHelpers";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 import { Property, IPropertyDocument } from "@/models/Property";
 import { Project, IProjectDocument } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
-import { WebsiteSetting } from "@/models/WebsiteSetting";
+import { WebsiteSetting, IWebsiteSeoSettings } from "@/models/WebsiteSetting";
 import { resolveTenantByHostname } from "@/services/domainService";
 import { normalizeHostname } from "@/lib/domains/normalize";
 import mongoose, { FilterQuery } from "mongoose";
@@ -34,6 +36,7 @@ export interface SanitizedPublicProperty {
   pricing: {
     price?: number;
     pricePerUnitArea?: number;
+    pricingMode?: "overall" | "per_sqft";
     isNegotiable: boolean;
     monthlyRent?: number;
     securityDeposit?: number;
@@ -92,6 +95,10 @@ export interface SanitizedPublicProperty {
     images: string[];
     videos?: string[];
     floorPlans?: string[];
+    brochureUrl?: string;
+    brochureMimeType?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlanMaps?: Array<{
       floorName: string;
       floorNumber?: number;
@@ -152,6 +159,8 @@ export interface SanitizedPublicProject {
     videos?: string[];
     brochureUrl?: string;
     masterPlanUrl?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
   };
   totalUnits: number;
@@ -168,6 +177,29 @@ export interface SanitizedPublicProject {
   createdAt: string;
 }
 
+export function resolveUserPublicSlug(admin: any): string {
+  if (!admin || typeof admin !== "object") return "";
+  if (
+    admin.agencySlug &&
+    typeof admin.agencySlug === "string" &&
+    admin.agencySlug.trim()
+  ) {
+    return admin.agencySlug.trim();
+  }
+  if (
+    admin.username &&
+    typeof admin.username === "string" &&
+    admin.username.trim()
+  ) {
+    return admin.username.trim();
+  }
+  const baseName = admin.agencyName || admin.name || "";
+  if (typeof baseName === "string" && baseName.trim()) {
+    return baseName.toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  return "";
+}
+
 /**
  * Sanitizes an internal Property document into a safe, public-facing representation.
  * STRICT SECURITY GOVERNANCE:
@@ -182,12 +214,17 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
     propertyId: property.propertyId,
     title: property.title,
     slug: property.publishing?.seo?.slug || property.propertyId.toLowerCase(),
-    propertyCategory: property.propertyCategory,
+    propertyCategory: resolveEffectivePropertyCategory(
+      property.propertyType,
+      property.propertyCategory,
+    ),
     propertyType: property.propertyType,
     transactionType: property.transactionType,
     pricing: {
       price: property.pricing?.price,
       pricePerUnitArea: property.pricing?.pricePerUnitArea,
+      pricingMode:
+        property.pricing?.pricingMode === "per_sqft" ? "per_sqft" : "overall",
       isNegotiable: Boolean(property.pricing?.isNegotiable),
       monthlyRent: property.pricing?.monthlyRent,
       securityDeposit: property.pricing?.securityDeposit,
@@ -255,6 +292,13 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
       images: property.media?.images || [],
       videos: property.media?.videos || [],
       floorPlans: property.media?.floorPlans || [],
+      brochureUrl: property.media?.brochureUrl || "",
+      brochureMimeType: property.media?.brochureMimeType || "",
+      socialMediaUrl: property.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        property.media?.socialMediaUrls,
+        property.media?.socialMediaUrl,
+      ),
       floorPlanMaps: (property.media?.floorPlanMaps || []).map((fpm: any) => ({
         floorName: fpm.floorName || "Floor Plan",
         floorNumber: fpm.floorNumber,
@@ -286,7 +330,7 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
     agency: property.adminId && typeof property.adminId === "object"
       ? {
           adminId: property.adminId._id ? property.adminId._id.toString() : property.adminId.toString(),
-          agencySlug: property.adminId.agencySlug || "",
+          agencySlug: resolveUserPublicSlug(property.adminId),
           agencyName: property.adminId.agencyName || property.adminId.name || "",
           phone: property.adminId.mobile || "",
           email: property.adminId.email || "",
@@ -324,6 +368,7 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
       pincode: project.location?.pincode,
       lat: project.location?.lat,
       lng: project.location?.lng,
+      googleMapsEmbedUrl: project.location?.googleMapsEmbedUrl,
     },
     reraNumber: project.reraNumber,
     constructionStatus: project.constructionStatus,
@@ -341,6 +386,11 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
       videos: project.media?.videos || [],
       brochureUrl: project.media?.brochureUrl,
       masterPlanUrl: project.media?.masterPlanUrl,
+      socialMediaUrl: project.media?.socialMediaUrl || "",
+      socialMediaUrls: normalizeSocialMediaUrls(
+        project.media?.socialMediaUrls,
+        project.media?.socialMediaUrl,
+      ),
       floorPlans: project.media?.floorPlans || [],
     },
     totalUnits: project.totalUnits || 0,
@@ -350,7 +400,7 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
     agency: project.adminId && typeof project.adminId === "object"
       ? {
           adminId: project.adminId._id ? project.adminId._id.toString() : project.adminId.toString(),
-          agencySlug: project.adminId.agencySlug || "",
+          agencySlug: resolveUserPublicSlug(project.adminId),
           agencyName: project.adminId.agencyName || project.adminId.name || "",
           phone: project.adminId.mobile || "",
           email: project.adminId.email || "",
@@ -379,7 +429,7 @@ export async function getPublicProperties(
 
   const query: FilterQuery<IPropertyDocument> = {
     "publishing.publishOnWebsite": true,
-    status: "Available",
+    status: { $nin: ["Archived", "Deleted"] },
   };
 
   if (params.adminId) {
@@ -447,7 +497,7 @@ export async function getPublicProperties(
   const [docs, total] = await Promise.all([
     Property.find(query)
       .populate("projectId", "name developerName reraNumber")
-      .populate("adminId", "name agencySlug agencyName mobile email")
+      .populate("adminId", "name username agencySlug agencyName mobile email")
       .sort(sortOption)
       .skip(skip)
       .limit(limit)
@@ -530,7 +580,7 @@ export async function getPublicPropertyBySlug(
 
   const doc = await Property.findOne(query)
     .populate("projectId", "name developerName reraNumber")
-    .populate("adminId", "name agencySlug agencyName mobile email")
+    .populate("adminId", "name username agencySlug agencyName mobile email")
     .lean();
 
   if (!doc) {
@@ -558,7 +608,8 @@ export async function getPublicProjects(
 
   const query: FilterQuery<IProjectDocument> = {
     isPublishedOnWebsite: true,
-  };
+    isDeleted: { $ne: true },
+  } as any;
 
   if (params.adminId) {
     query.adminId = params.adminId;
@@ -579,7 +630,7 @@ export async function getPublicProjects(
 
   const [docs, total] = await Promise.all([
     Project.find(query)
-      .populate("adminId", "name agencySlug agencyName mobile email")
+      .populate("adminId", "name username agencySlug agencyName mobile email")
       .sort({ featuredOnWebsite: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -658,7 +709,7 @@ export async function getPublicProjectBySlug(
   }
 
   const doc = await Project.findOne(query)
-    .populate("adminId", "name agencySlug agencyName mobile email")
+    .populate("adminId", "name username agencySlug agencyName mobile email")
     .lean();
 
   if (!doc) {
@@ -666,6 +717,16 @@ export async function getPublicProjectBySlug(
   }
 
   return sanitizePublicProject(doc);
+}
+
+export interface ResolvedAdminTenant {
+  adminId: string;
+  agencyName: string;
+  agencySlug: string;
+  customDomain?: string;
+  hostname?: string;
+  seo?: IWebsiteSeoSettings;
+  settings?: any;
 }
 
 /**
@@ -677,13 +738,7 @@ export async function getPublicProjectBySlug(
  */
 export async function resolveAdminByHostOrSlug(
   hostOrSlug: string,
-): Promise<{
-  adminId: string;
-  agencyName: string;
-  agencySlug: string;
-  customDomain?: string;
-  settings?: any;
-} | null> {
+): Promise<ResolvedAdminTenant | null> {
   if (!hostOrSlug) return null;
 
   // 0. Check AgencyDomain records first for custom domains
@@ -695,6 +750,8 @@ export async function resolveAdminByHostOrSlug(
       agencyName: domainTenant.agencyName,
       agencySlug: domainTenant.agencySlug,
       customDomain: domainTenant.hostname,
+      hostname: domainTenant.hostname,
+      seo: domainTenant.settings?.seo,
       settings: domainTenant.settings,
     };
   }
@@ -703,12 +760,12 @@ export async function resolveAdminByHostOrSlug(
   const { User } = await import("@/models/User");
   const { getWebsiteSettingsByAdminId } = await import("@/services/websiteSettingService");
 
-  // 1. Direct custom domain match
+  // 1. Direct custom domain match on User.customDomain
   const byCustomDomain = await User.findOne({
     customDomain: cleanHost,
     status: "active",
   })
-    .select("_id name agencyName agencySlug customDomain")
+    .select("_id name username agencyName agencySlug customDomain")
     .lean();
 
   if (byCustomDomain) {
@@ -717,8 +774,10 @@ export async function resolveAdminByHostOrSlug(
     return {
       adminId,
       agencyName: settings?.branding?.companyName || byCustomDomain.agencyName || byCustomDomain.name,
-      agencySlug: byCustomDomain.agencySlug || "",
+      agencySlug: resolveUserPublicSlug(byCustomDomain),
       customDomain: byCustomDomain.customDomain,
+      hostname: byCustomDomain.customDomain || cleanHost,
+      seo: settings?.seo,
       settings,
     };
   }
@@ -729,10 +788,10 @@ export async function resolveAdminByHostOrSlug(
     const candidateSubdomain = parts[0];
     if (candidateSubdomain && candidateSubdomain !== "www" && candidateSubdomain !== "localhost") {
       const bySubdomain = await User.findOne({
-        agencySlug: candidateSubdomain,
+        $or: [{ agencySlug: candidateSubdomain }, { username: candidateSubdomain }],
         status: "active",
       })
-        .select("_id name agencyName agencySlug customDomain")
+        .select("_id name username agencyName agencySlug customDomain")
         .lean();
 
       if (bySubdomain) {
@@ -741,21 +800,40 @@ export async function resolveAdminByHostOrSlug(
         return {
           adminId,
           agencyName: settings?.branding?.companyName || bySubdomain.agencyName || bySubdomain.name,
-          agencySlug: bySubdomain.agencySlug || candidateSubdomain,
+          agencySlug: resolveUserPublicSlug(bySubdomain) || candidateSubdomain,
           customDomain: bySubdomain.customDomain,
+          hostname: bySubdomain.customDomain || cleanHost,
+          seo: settings?.seo,
           settings,
         };
       }
     }
   }
 
-  // 3. Fallback direct agency slug match
-  const bySlug = await User.findOne({
-    agencySlug: cleanHost,
+  // 3. Fallback direct match: agencySlug, username, name, email prefix, agencyName, or _id
+  const isObjectId = mongoose.Types.ObjectId.isValid(cleanHost);
+  let bySlug: any = await User.findOne({
+    $or: [
+      { agencySlug: cleanHost },
+      { username: cleanHost },
+      ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(cleanHost) }] : []),
+      { name: { $regex: `^${cleanHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } },
+      { email: { $regex: `^${cleanHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@`, $options: "i" } },
+      { agencyName: { $regex: `^${cleanHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } },
+    ],
     status: "active",
   })
-    .select("_id name agencyName agencySlug customDomain")
+    .select("_id name username email agencyName agencySlug customDomain")
     .lean();
+
+  if (!bySlug && !isObjectId && /^[a-z0-9]+$/.test(cleanHost)) {
+    const activeCandidates = await User.find({ status: "active" })
+      .select("_id name username email agencyName agencySlug customDomain")
+      .lean();
+    bySlug = activeCandidates.find(
+      (u: any) => resolveUserPublicSlug(u).toLowerCase() === cleanHost,
+    );
+  }
 
   if (bySlug) {
     const adminId = bySlug._id.toString();
@@ -763,8 +841,10 @@ export async function resolveAdminByHostOrSlug(
     return {
       adminId,
       agencyName: settings?.branding?.companyName || bySlug.agencyName || bySlug.name,
-      agencySlug: bySlug.agencySlug || cleanHost,
+      agencySlug: resolveUserPublicSlug(bySlug),
       customDomain: bySlug.customDomain,
+      hostname: bySlug.customDomain || undefined,
+      seo: settings?.seo,
       settings,
     };
   }
@@ -776,16 +856,16 @@ export async function resolveAdminByHostOrSlug(
  * Fetch top 5 active cities/localities for an admin's published properties and projects.
  */
 export async function getTopLocationsForTenant(adminId?: string): Promise<string[]> {
-  if (!adminId) return [];
   try {
     await connectToDatabase();
-    const adminObjectId = new mongoose.Types.ObjectId(adminId);
+    const isObjectId = adminId && mongoose.Types.ObjectId.isValid(adminId);
+    const adminMatch = isObjectId ? { adminId: new mongoose.Types.ObjectId(adminId) } : {};
 
     // 1. Distinct cities from properties
     const propertyLocations = await Property.aggregate([
       {
         $match: {
-          adminId: adminObjectId,
+          ...adminMatch,
           "publishing.publishOnWebsite": true,
           status: "Available",
         },
@@ -818,7 +898,7 @@ export async function getTopLocationsForTenant(adminId?: string): Promise<string
     const projectCities = await Project.aggregate([
       {
         $match: {
-          adminId: adminObjectId,
+          ...adminMatch,
           isPublishedOnWebsite: true,
           "location.city": { $exists: true, $ne: "" },
         },
@@ -862,4 +942,3 @@ export async function getTopLocationsForTenant(adminId?: string): Promise<string
     return [];
   }
 }
-

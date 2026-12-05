@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Client } from "@/models/Client";
 import { Lead } from "@/models/Lead";
@@ -19,6 +20,10 @@ export async function GET(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "clients", "view")) {
+      return errorResponse("Forbidden: You lack permission to view clients", 403);
     }
 
     await connectToDatabase();
@@ -109,6 +114,10 @@ export async function PUT(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "clients", "edit")) {
+      return errorResponse("Forbidden: You lack permission to edit clients", 403);
+    }
+
     await connectToDatabase();
     const { id } = await params;
 
@@ -174,6 +183,10 @@ export async function DELETE(
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "clients", "delete")) {
+      return errorResponse("Forbidden: You lack permission to delete clients", 403);
+    }
+
     await connectToDatabase();
     const { id } = await params;
 
@@ -196,7 +209,16 @@ export async function DELETE(
     }
 
     const clientIdStr = client._id.toString();
-    await Client.findByIdAndDelete(client._id);
+    await Client.updateOne(
+      { _id: client._id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedBy: authContext.user._id,
+        },
+      },
+    );
 
     await recordAuditEvent({
       actor: {

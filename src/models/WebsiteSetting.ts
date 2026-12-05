@@ -1,5 +1,25 @@
 import mongoose, { Document, Schema, Types } from "mongoose";
 
+export interface IWebsiteSeoPages {
+  propertiesTitle?: string;
+  propertiesDescription?: string;
+  projectsTitle?: string;
+  projectsDescription?: string;
+  contactTitle?: string;
+  contactDescription?: string;
+}
+
+export interface IWebsiteSeoSettings {
+  metaTitle?: string;
+  metaDescription?: string;
+  keywords?: string;
+  ogImageUrl?: string;
+  faviconUrl?: string;
+  googleSiteVerification?: string;
+  robotsIndex?: boolean;
+  pages?: IWebsiteSeoPages;
+}
+
 export interface IWebsiteSettingDocument extends Document {
   adminId: Types.ObjectId;
   branding: {
@@ -13,6 +33,10 @@ export interface IWebsiteSettingDocument extends Document {
     subheadline?: string;
     bannerType: "default_svg" | "custom_image";
     customBannerUrl?: string;
+    coverImageUrl?: string;
+    coverAspectRatio?: "auto" | "21:9" | "16:9" | "16:5" | "3:1";
+    coverImageOpacity?: number;
+    coverOverlayOpacity?: number;
     trustBadges?: Array<{ label: string }>;
   };
   contact: {
@@ -51,6 +75,28 @@ export interface IWebsiteSettingDocument extends Document {
     copyrightText?: string;
     logoUrl?: string;
   };
+  aboutUs?: {
+    eyebrowText?: string;
+    headline?: string;
+    story?: string;
+    missionTitle?: string;
+    missionDescription?: string;
+    visionTitle?: string;
+    visionDescription?: string;
+    bannerImageUrl?: string;
+    yearsExperience?: string;
+    propertiesSoldCount?: string;
+    happyClientsCount?: string;
+    teamSizeCount?: string;
+    highlights?: Array<{ title: string; description: string }>;
+  };
+  newsItems?: Array<{
+    title: string;
+    category?: string;
+    url: string;
+  }>;
+  homeTemplate?: "default" | "template1";
+  seo?: IWebsiteSeoSettings;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -79,6 +125,14 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
         default: "default_svg",
       },
       customBannerUrl: { type: String, trim: true, default: "" },
+      coverImageUrl: { type: String, trim: true, default: "" },
+      coverAspectRatio: {
+        type: String,
+        enum: ["auto", "21:9", "16:9", "16:5", "3:1"],
+        default: "auto",
+      },
+      coverImageOpacity: { type: Number, min: 0, max: 100, default: 100 },
+      coverOverlayOpacity: { type: Number, min: 0, max: 100, default: 60 },
       trustBadges: [
         {
           label: { type: String, trim: true },
@@ -112,7 +166,7 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
       paperColor: { type: String, trim: true, default: "#f6f2ea" },
     },
     regulatory: {
-      badgeText: { type: String, trim: true, default: "MahaRERA Approved Partner" },
+      badgeText: { type: String, trim: true, default: "" },
       registrationNumber: { type: String, trim: true, default: "" },
       disclaimerText: { type: String, trim: true, default: "" },
     },
@@ -121,11 +175,64 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
       copyrightText: { type: String, trim: true, default: "" },
       logoUrl: { type: String, trim: true, default: "" },
     },
+    aboutUs: {
+      eyebrowText: { type: String, trim: true, default: "" },
+      headline: { type: String, trim: true, default: "" },
+      story: { type: String, trim: true, default: "" },
+      missionTitle: { type: String, trim: true, default: "" },
+      missionDescription: { type: String, trim: true, default: "" },
+      visionTitle: { type: String, trim: true, default: "" },
+      visionDescription: { type: String, trim: true, default: "" },
+      bannerImageUrl: { type: String, trim: true, default: "" },
+      yearsExperience: { type: String, trim: true, default: "" },
+      propertiesSoldCount: { type: String, trim: true, default: "" },
+      happyClientsCount: { type: String, trim: true, default: "" },
+      teamSizeCount: { type: String, trim: true, default: "" },
+      highlights: [
+        {
+          title: { type: String, trim: true, default: "" },
+          description: { type: String, trim: true, default: "" },
+        },
+      ],
+    },
+    newsItems: [
+      {
+        title: { type: String, trim: true, default: "" },
+        category: { type: String, trim: true, default: "" },
+        url: { type: String, trim: true, default: "" },
+      },
+    ],
+    homeTemplate: {
+      type: String,
+      enum: ["default", "template1"],
+      default: "default",
+    },
+    seo: {
+      metaTitle: { type: String, trim: true, default: "" },
+      metaDescription: { type: String, trim: true, default: "" },
+      keywords: { type: String, trim: true, default: "" },
+      ogImageUrl: { type: String, trim: true, default: "" },
+      faviconUrl: { type: String, trim: true, default: "" },
+      googleSiteVerification: { type: String, trim: true, default: "" },
+      robotsIndex: { type: Boolean, default: true },
+      pages: {
+        propertiesTitle: { type: String, trim: true, default: "" },
+        propertiesDescription: { type: String, trim: true, default: "" },
+        projectsTitle: { type: String, trim: true, default: "" },
+        projectsDescription: { type: String, trim: true, default: "" },
+        contactTitle: { type: String, trim: true, default: "" },
+        contactDescription: { type: String, trim: true, default: "" },
+      },
+    },
   },
   {
     timestamps: true,
   }
 );
+
+if (process.env.NODE_ENV !== "production" && mongoose.models?.WebsiteSetting) {
+  delete mongoose.models.WebsiteSetting;
+}
 
 export const WebsiteSetting: mongoose.Model<IWebsiteSettingDocument> =
   mongoose.models.WebsiteSetting ||

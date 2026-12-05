@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { CustomForm, FormAdminAssignment } from "@/models/CustomForm";
 import { User } from "@/models/User";
@@ -14,6 +15,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "campaigns_lead_sources", "create")) {
+      return errorResponse("Forbidden: You lack permission to assign custom forms", 403);
     }
 
     if (authContext.role?.slug !== "super_admin") {

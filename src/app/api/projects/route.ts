@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
+import { hasPermission } from "@/policies/permissionPolicy";
 import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project } from "@/models/Project";
 import { User } from "@/models/User";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
+import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProjects } from "@/services/projectService";
 
@@ -17,6 +19,10 @@ export async function GET(req: NextRequest) {
       return errorResponse("Unauthorized", 401);
     }
 
+    if (!hasPermission(authContext.role, "projects", "view")) {
+      return errorResponse("Forbidden: You lack permission to view projects", 403);
+    }
+
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || undefined;
     const projectType = searchParams.get("projectType") || undefined;
@@ -27,6 +33,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate") || undefined;
     const page = parseInt(searchParams.get("page") || "1", 10);
     const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const deleted = searchParams.get("deleted") === "true";
 
     const result = await getSsrProjects({
       userId: authContext.user._id,
@@ -40,6 +47,7 @@ export async function GET(req: NextRequest) {
       endDate,
       page,
       limit,
+      deleted,
     });
 
     return jsonResponse(result.projects, 200, result.pagination);
@@ -54,6 +62,10 @@ export async function POST(req: NextRequest) {
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "projects", "create")) {
+      return errorResponse("Forbidden: You lack permission to create projects", 403);
     }
 
     await connectToDatabase();
@@ -106,10 +118,35 @@ export async function POST(req: NextRequest) {
       return errorResponse("Project name, developer name, and city are mandatory", 400);
     }
 
+    const deletedProject = await Project.findOne({
+      adminId: targetAdminId,
+      name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+      isDeleted: true,
+    });
+    if (deletedProject) {
+      return softDeleteConflictResponse({
+        message: `A deleted project '${deletedProject.name}' already exists. Would you like to restore it?`,
+        deletedRecord: {
+          _id: deletedProject._id.toString(),
+          label: deletedProject.name,
+          deletedAt: (deletedProject as any).deletedAt,
+        },
+        restoreEndpoint: `/api/projects/${deletedProject._id.toString()}/restore`,
+      });
+    }
+
     // Auto-generate Project ID
     const count = await Project.countDocuments({ adminId: targetAdminId });
     const year = new Date().getFullYear();
     const projectId = `PRJ-${year}-${String(count + 1).padStart(4, "0")}`;
+
+    let cleanEmbedUrl = location?.googleMapsEmbedUrl?.trim() || "";
+    if (cleanEmbedUrl.includes("<iframe")) {
+      const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
+      if (match && match[1]) {
+        cleanEmbedUrl = match[1];
+      }
+    }
 
     const newProject = await Project.create({
       adminId: targetAdminId,
@@ -124,6 +161,7 @@ export async function POST(req: NextRequest) {
         pincode: location.pincode || "",
         lat: location.lat,
         lng: location.lng,
+        googleMapsEmbedUrl: cleanEmbedUrl || undefined,
       },
       reraNumber: reraNumber?.trim() || "",
       carpetArea: carpetArea ? Number(carpetArea) : undefined,

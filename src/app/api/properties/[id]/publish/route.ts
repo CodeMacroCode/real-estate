@@ -5,7 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Property } from "@/models/Property";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
-import { shouldAutoUnpublishStatus } from "@/services/propertyService";
+import { hasPermission } from "@/policies/permissionPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,10 @@ export async function PATCH(
     const authContext = await getAuthenticatedContext(req);
     if (!authContext) {
       return errorResponse("Unauthorized", 401);
+    }
+
+    if (!hasPermission(authContext.role, "properties", "publish")) {
+      return errorResponse("Forbidden: You lack permission to publish properties", 403);
     }
 
     const { id } = await context.params;
@@ -63,22 +67,17 @@ export async function PATCH(
         ? Boolean(body.featuredProperty)
         : property.publishing.featuredProperty;
 
-    // Quality gate: Cannot publish if status is inactive or terminal
+    // Quality gate: Check required public marketing fields
     if (targetPublishState) {
-      if (await shouldAutoUnpublishStatus(property.status)) {
-        return errorResponse(
-          `Cannot publish property on website while status is '${property.status}'. Status must be 'Available' or 'Hold'.`,
-          400,
-        );
-      }
-
-      // Check required public marketing fields
       const hasPrice =
         (property.pricing?.price && property.pricing.price > 0) ||
+        (property.pricing?.pricingMode === "per_sqft" &&
+          property.pricing?.pricePerUnitArea &&
+          property.pricing.pricePerUnitArea > 0) ||
         (property.pricing?.monthlyRent && property.pricing.monthlyRent > 0);
       if (!hasPrice) {
         return errorResponse(
-          "Cannot publish without a valid Sale Price or Monthly Rent.",
+          "Cannot publish without a valid Sale Price, Per Sq. Ft. Rate, or Monthly Rent.",
           400,
         );
       }

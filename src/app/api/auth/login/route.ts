@@ -25,6 +25,10 @@ export async function POST(req: NextRequest) {
       .trim()
       .toLowerCase();
 
+    if (!loginIdentifier) {
+      return errorResponse("Username or email is required", 400);
+    }
+
     await connectToDatabase();
 
     const user = await User.findOne({
@@ -42,8 +46,8 @@ export async function POST(req: NextRequest) {
       return errorResponse("Invalid username or password", 401);
     }
 
-    // Check account status
-    if (user.status !== "active") {
+    // Check account status and soft-delete
+    if (user.status !== "active" || (user as any).isDeleted) {
       return errorResponse(
         "Account is deactivated. Please contact your system administrator.",
         403,

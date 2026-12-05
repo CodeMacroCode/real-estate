@@ -1,21 +1,35 @@
 import React from "react";
-import { notFound } from "next/navigation";
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import {
   getPublicProperties,
+  getPublicProjects,
   resolveAdminByHostOrSlug,
   getTopLocationsForTenant,
 } from "@/services/publicPortalService";
 import { isPlatformHost, normalizeHostname } from "@/lib/domains/normalize";
+import {
+  buildRealEstateAgentJsonLd,
+  getPortalPageMetadata,
+  serializeJsonLd,
+} from "@/lib/seo/portalMetadata";
 import PublicPortalClient from "./PublicPortalClient";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 
-export const metadata = {
-  title: "Browse Properties & Real Estate Listings",
-  description:
-    "Explore RERA-verified residential, commercial, and land investments.",
-};
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  searchParams,
+}: PublicPropertiesPageProps): Promise<Metadata> {
+  const resolvedSearchParams = await searchParams;
+  return getPortalPageMetadata({
+    pageType: "properties",
+    pathname: "/portal-properties",
+    searchParams: resolvedSearchParams,
+  });
+}
 
 interface PublicPropertiesPageProps {
   searchParams: Promise<{
@@ -29,6 +43,7 @@ interface PublicPropertiesPageProps {
     minPrice?: string;
     maxPrice?: string;
     featured?: string;
+    previewTemplate?: string;
     search?: string;
     page?: string;
     limit?: string;
@@ -78,29 +93,83 @@ export default async function PublicPropertiesPage({
     }
 
     agencyBranding = tenantFromQuery || null;
+
+    if (
+      !resolvedSearchParams.agency &&
+      resolvedSearchParams.adminId &&
+      agencyBranding?.agencySlug
+    ) {
+      const nextParams = new URLSearchParams();
+      for (const [k, v] of Object.entries(resolvedSearchParams)) {
+        if (v !== undefined && k !== "adminId" && k !== "agency") {
+          nextParams.set(k, v);
+        }
+      }
+      nextParams.set("agency", agencyBranding.agencySlug);
+      redirect(`/portal-properties?${nextParams.toString()}`);
+    }
   }
 
   const clientSearchParams = isCustomDomain
     ? { ...resolvedSearchParams, agency: undefined, adminId: undefined }
     : resolvedSearchParams;
 
-  const initialData = await getPublicProperties({
-    adminId: targetAdminId,
-    category: resolvedSearchParams.category,
-    propertyType: resolvedSearchParams.propertyType,
-    transactionType: resolvedSearchParams.transactionType,
-    city: resolvedSearchParams.city,
-    bedrooms: resolvedSearchParams.bedrooms,
-    minPrice: resolvedSearchParams.minPrice,
-    maxPrice: resolvedSearchParams.maxPrice,
-    featured: resolvedSearchParams.featured,
-    search: resolvedSearchParams.search,
-    page: resolvedSearchParams.page || 1,
-    limit: resolvedSearchParams.limit || 12,
-    sort: resolvedSearchParams.sort,
+  const [initialData, initialProjectsData, topLocations] = await Promise.all([
+    getPublicProperties({
+      adminId: targetAdminId,
+      category: resolvedSearchParams.category,
+      propertyType: resolvedSearchParams.propertyType,
+      transactionType: resolvedSearchParams.transactionType,
+      city: resolvedSearchParams.city,
+      bedrooms: resolvedSearchParams.bedrooms,
+      minPrice: resolvedSearchParams.minPrice,
+      maxPrice: resolvedSearchParams.maxPrice,
+      featured: resolvedSearchParams.featured,
+      search: resolvedSearchParams.search,
+      page: resolvedSearchParams.page || 1,
+      limit: resolvedSearchParams.limit || 12,
+      sort: resolvedSearchParams.sort,
+    }),
+    getPublicProjects({
+      adminId: targetAdminId,
+      limit: 8,
+    }),
+    getTopLocationsForTenant(targetAdminId),
+  ]);
+
+  const proto =
+    (headerList.get("x-forwarded-proto") || "").split(",")[0].trim() ||
+    (normalizedHost === "localhost" || normalizedHost === "127.0.0.1"
+      ? "http"
+      : "https");
+  const pageUrl = rawHost ? `${proto}://${rawHost}/portal-properties` : undefined;
+  const jsonLd = buildRealEstateAgentJsonLd({
+    agencyBranding,
+    url: pageUrl,
   });
 
-  const topLocations = await getTopLocationsForTenant(targetAdminId);
+  const previewTemplateOverride =
+    resolvedSearchParams.previewTemplate === "default" ||
+    resolvedSearchParams.previewTemplate === "template1"
+      ? resolvedSearchParams.previewTemplate
+      : undefined;
+
+  const effectiveAgencyBranding = agencyBranding
+    ? {
+        ...agencyBranding,
+        ...(isCustomDomain
+          ? { customDomain: agencyBranding.customDomain || normalizedHost }
+          : {}),
+        ...(previewTemplateOverride
+          ? {
+              settings: {
+                ...(agencyBranding.settings || {}),
+                homeTemplate: previewTemplateOverride,
+              },
+            }
+          : {}),
+      }
+    : agencyBranding;
 
   return (
     <div
@@ -122,30 +191,33 @@ export default async function PublicPropertiesPage({
         } as React.CSSProperties
       }
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
       <PublicHeader
         agencyName={agencyBranding?.agencyName}
+        agencySlug={agencyBranding?.agencySlug}
+        adminId={targetAdminId}
         settings={agencyBranding?.settings}
         isCustomDomain={isCustomDomain}
       />
       <main className="flex-1">
         <PublicPortalClient
           initialProperties={initialData.properties}
+          initialProjects={initialProjectsData.projects}
           initialPagination={initialData.pagination}
           searchParams={clientSearchParams}
-          agencyBranding={
-            isCustomDomain && agencyBranding
-              ? {
-                  ...agencyBranding,
-                  customDomain: agencyBranding.customDomain || normalizedHost,
-                }
-              : agencyBranding
-          }
+          agencyBranding={effectiveAgencyBranding}
         />
       </main>
       <PublicFooter
         agencyName={agencyBranding?.agencyName}
+        agencySlug={agencyBranding?.agencySlug}
+        adminId={targetAdminId}
         topLocations={topLocations}
         settings={agencyBranding?.settings}
+        isCustomDomain={isCustomDomain}
       />
     </div>
   );

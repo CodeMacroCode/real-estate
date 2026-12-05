@@ -1,6 +1,9 @@
 import mongoose, { Document, Model, Schema, Types } from "mongoose";
 
 export interface IProjectDocument extends Document {
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   _id: Types.ObjectId;
   adminId: Types.ObjectId;
   projectId: string; // e.g. "PRJ-2026-0001"
@@ -14,6 +17,7 @@ export interface IProjectDocument extends Document {
     pincode?: string;
     lat?: number;
     lng?: number;
+    googleMapsEmbedUrl?: string;
   };
   reraNumber?: string;
   constructionStatus: string;
@@ -28,6 +32,8 @@ export interface IProjectDocument extends Document {
     videos?: string[];
     brochureUrl?: string;
     masterPlanUrl?: string;
+    socialMediaUrl?: string;
+    socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
   };
   totalUnits: number;
@@ -81,6 +87,7 @@ const ProjectSchema = new Schema<IProjectDocument>(
       pincode: { type: String },
       lat: { type: Number },
       lng: { type: Number },
+      googleMapsEmbedUrl: { type: String, trim: true },
     },
     reraNumber: { type: String, trim: true },
     constructionStatus: {
@@ -98,6 +105,8 @@ const ProjectSchema = new Schema<IProjectDocument>(
       videos: [{ type: String }],
       brochureUrl: { type: String },
       masterPlanUrl: { type: String },
+      socialMediaUrl: { type: String, trim: true },
+      socialMediaUrls: [{ type: String, trim: true }],
       floorPlans: [
         {
           title: { type: String, required: true },
@@ -122,6 +131,9 @@ const ProjectSchema = new Schema<IProjectDocument>(
       ref: "User",
       required: true,
     },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   {
     timestamps: true,

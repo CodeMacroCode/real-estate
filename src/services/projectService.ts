@@ -3,10 +3,12 @@ import { connectToDatabase } from "@/lib/mongodb/db";
 import { Project, IProjectDocument } from "@/models/Project";
 import { ProjectUnit } from "@/models/ProjectUnit";
 import { User } from "@/models/User";
+import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
 
 export interface SsrProjectItem {
   _id: string;
   adminId: string;
+  agencySlug?: string;
   projectId: string;
   name: string;
   developerName: string;
@@ -31,6 +33,9 @@ export interface SsrProjectItem {
   amenities?: string[];
   coverImage?: string;
   images?: string[];
+  brochureUrl?: string;
+  socialMediaUrl?: string;
+  socialMediaUrls?: string[];
   slug?: string;
   towersCount?: number;
   createdAt: string;
@@ -49,6 +54,7 @@ export interface GetSsrProjectsParams {
   endDate?: string;
   page?: number;
   limit?: number;
+  deleted?: boolean;
 }
 
 /**
@@ -93,13 +99,14 @@ export async function getSsrProjects({
   endDate,
   page = 1,
   limit = 20,
+  deleted = false,
 }: GetSsrProjectsParams) {
   await connectToDatabase();
 
   const isSuperAdmin = roleSlug === "super_admin";
   const isAdmin = roleSlug === "admin";
 
-  const query: any = {};
+  const query: any = { isDeleted: deleted ? true : { $ne: true } };
 
   if (isSuperAdmin) {
     if (adminFilter) {
@@ -163,15 +170,31 @@ export async function getSsrProjects({
   const [total, docs] = await Promise.all([
     Project.countDocuments(query),
     Project.find(query)
+      .populate("adminId", "name username agencySlug agencyName")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
   ]);
 
-  const projects: SsrProjectItem[] = docs.map((doc: any) => ({
+  const projects: SsrProjectItem[] = docs.map((doc: any) => {
+    const adminObj =
+      doc.adminId && typeof doc.adminId === "object" ? doc.adminId : null;
+    const resolvedAdminId = adminObj?._id
+      ? adminObj._id.toString()
+      : String(doc.adminId || "");
+    const resolvedAgencySlug = adminObj
+      ? adminObj.agencySlug ||
+        adminObj.username ||
+        (adminObj.agencyName || adminObj.name || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")
+      : "";
+
+    return {
     _id: doc._id.toString(),
-    adminId: doc.adminId.toString(),
+    adminId: resolvedAdminId,
+    agencySlug: resolvedAgencySlug || undefined,
     projectId: doc.projectId,
     name: doc.name,
     developerName: doc.developerName,
@@ -190,10 +213,17 @@ export async function getSsrProjects({
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
     coverImage: doc.media?.coverImage || "",
     images: Array.isArray(doc.media?.images) ? doc.media.images : [],
+    brochureUrl: doc.media?.brochureUrl || "",
+    socialMediaUrl: doc.media?.socialMediaUrl || "",
+    socialMediaUrls: normalizeSocialMediaUrls(
+      doc.media?.socialMediaUrls,
+      doc.media?.socialMediaUrl,
+    ),
     slug: doc.seo?.slug || doc.projectId?.toLowerCase(),
     createdAt: doc.createdAt?.toISOString?.() || new Date().toISOString(),
     updatedAt: doc.updatedAt?.toISOString?.() || new Date().toISOString(),
-  }));
+  };
+  });
 
   return {
     projects,
