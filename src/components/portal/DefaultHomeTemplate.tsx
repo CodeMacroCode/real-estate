@@ -144,12 +144,7 @@ export function DefaultHomeTemplate({
                   </h3>
                   <p className="text-xs text-muted-ink mt-1 flex items-center gap-1">
                     <MapPin className="size-3.5 text-brass" strokeWidth={1.5} />
-                    <span>
-                      {featuredItem.location?.address
-                        ? `${featuredItem.location.address}, `
-                        : ""}
-                      {featuredItem.location?.city || ""}
-                    </span>
+                    <span>{featuredItem.location?.city || ""}</span>
                   </p>
 
                   <div className="mt-4 pt-3 border-t border-line">
@@ -207,7 +202,7 @@ export function DefaultHomeTemplate({
                       {sideItem.title}
                     </h4>
                     <p className="text-xs text-muted-ink mt-0.5 line-clamp-1">
-                      {sideItem.location?.address || sideItem.location?.city}
+                      {sideItem.location?.city || ""}
                     </p>
                     <div className="font-serif text-base font-bold text-brass mt-2">
                       {formatPropertyListingPrice({
@@ -326,7 +321,6 @@ export function DefaultHomeTemplate({
                 furnishing={featuredItem.residentialSpecs?.furnishing}
                 facing={featuredItem.residentialSpecs?.facing || "East"}
                 city={featuredItem.location?.city || ""}
-                address={featuredItem.location?.address}
                 amenities={featuredItem.amenities || []}
                 propertyImages={featuredItem.media?.images || []}
               />

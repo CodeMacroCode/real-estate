@@ -27,7 +27,7 @@ export const DEFAULT_MASTER_OPTIONS = [
   { category: "property_types", label: "Residential Plot", value: "residential_plot", displayOrder: 20 },
   { category: "property_types", label: "Commercial Land", value: "commercial_land", displayOrder: 21 },
   { category: "property_types", label: "Agricultural Land / Farm", value: "agricultural_land", displayOrder: 22 },
-  { category: "property_types", label: "NA Plot", value: "na_plot", displayOrder: 23 },
+  { category: "property_types", label: "Commercial Plot", value: "commercial_plot", displayOrder: 23 },
   // Special Investment
   { category: "property_types", label: "Pre-Leased Commercial", value: "pre_leased_commercial", displayOrder: 30 },
   { category: "property_types", label: "Income Generating Property", value: "income_generating_property", displayOrder: 31 },

@@ -541,12 +541,7 @@ export default function PublicPortalClient({
                           className="size-3.5 text-brass shrink-0"
                           strokeWidth={1.5}
                         />
-                        <span>
-                          {proj.location?.address
-                            ? `${proj.location.address}, `
-                            : ""}
-                          {proj.location?.city || ""}
-                        </span>
+                        <span>{proj.location?.city || ""}</span>
                       </p>
                     </div>
 
@@ -665,12 +660,7 @@ export default function PublicPortalClient({
                           className="size-3.5 text-brass shrink-0"
                           strokeWidth={1.5}
                         />
-                        <span>
-                          {prop.location?.address
-                            ? `${prop.location.address}, `
-                            : ""}
-                          {prop.location?.city || ""}
-                        </span>
+                        <span>{prop.location?.city || ""}</span>
                       </p>
                     </div>
 

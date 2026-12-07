@@ -326,6 +326,17 @@ export function PublicFooter({
               <li>
                 <Link
                   href={appendTenantQuery(
+                    "/portal-testimonials",
+                    tenant,
+                  )}
+                  className="hover:text-brass transition-colors"
+                >
+                  Client Testimonials
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href={appendTenantQuery(
                     "/portal-contact",
                     tenant,
                   )}

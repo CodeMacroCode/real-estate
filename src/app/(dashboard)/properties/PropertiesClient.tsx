@@ -37,6 +37,10 @@ import { SafeUser } from "@/types";
 import { toast } from "sonner";
 import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
 import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import {
+  MapPreviewModal,
+  extractGoogleMapsEmbedSrc,
+} from "@/components/common/MapPreviewModal";
 import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
 import {
   Table,
@@ -67,8 +71,10 @@ import {
   PropertyFormValues,
   extractPropertyFormState,
   getExtraSavedAmenities,
+  getPropertyAreaMeta,
   inferPropertyCategory,
   isAmenitySelected,
+  isPlotPropertyType,
   resolveMatchingSelectValue,
   shouldHideResidentialSpecsSection,
   toggleAmenitySelection,
@@ -371,6 +377,8 @@ export function PropertiesClient({
     currentIndex: number;
   } | null>(null);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const [selectedFeaturedImage, setSelectedFeaturedImage] = useState<string>("");
+  const [hiddenWebsiteImages, setHiddenWebsiteImages] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [floorPlans, setFloorPlans] = useState<PropertyFloorPlanItem[]>([]);
   const [brochureUrl, setBrochureUrl] = useState<string>("");
@@ -383,6 +391,11 @@ export function PropertiesClient({
     url: string;
     mimeType?: string;
   } | null>(null);
+  const [mapPreviewModal, setMapPreviewModal] = useState<{
+    title: string;
+    subtitle?: string;
+    embedUrl: string;
+  } | null>(null);
   const [isUploadingFloorPlan, setIsUploadingFloorPlan] = useState(false);
   const [isUploadingBrochure, setIsUploadingBrochure] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -394,7 +407,13 @@ export function PropertiesClient({
       .filter((o) => o.category === "property_types" && o.isActive)
       .sort((a, b) => a.displayOrder - b.displayOrder);
     if (active.length > 0) {
-      return active.map((o) => ({ value: o.value, label: o.label }));
+      return active.map((o) => ({
+        value: o.value,
+        label:
+          o.value === "na_plot" || o.label.trim().toLowerCase() === "na plot"
+            ? "Commercial Plot"
+            : o.label,
+      }));
     }
     return [
       { value: "apartment", label: "Apartment" },
@@ -583,6 +602,7 @@ export function PropertiesClient({
         });
         if (uploaded.fileUrl) {
           setUploadedImages((prev) => [...prev, uploaded.fileUrl]);
+          setSelectedFeaturedImage((prev) => prev || uploaded.fileUrl);
         }
       }
       setImageUploadProgress(100);
@@ -596,12 +616,34 @@ export function PropertiesClient({
     }
   };
 
+  const toggleWebsiteImageVisibility = (url: string) => {
+    setHiddenWebsiteImages((prev) =>
+      prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url],
+    );
+  };
+
   const removeUploadedImage = (indexToRemove: number) => {
-    setUploadedImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    const removedUrl = uploadedImages[indexToRemove];
+    const nextUploaded = uploadedImages.filter((_, idx) => idx !== indexToRemove);
+    setUploadedImages(nextUploaded);
+    if (removedUrl) {
+      setHiddenWebsiteImages((prev) => prev.filter((u) => u !== removedUrl));
+      if (selectedFeaturedImage === removedUrl) {
+        setSelectedFeaturedImage(existingImages[0] || nextUploaded[0] || "");
+      }
+    }
   };
 
   const removeExistingImage = (indexToRemove: number) => {
-    setExistingImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    const removedUrl = existingImages[indexToRemove];
+    const nextExisting = existingImages.filter((_, idx) => idx !== indexToRemove);
+    setExistingImages(nextExisting);
+    if (removedUrl) {
+      setHiddenWebsiteImages((prev) => prev.filter((u) => u !== removedUrl));
+      if (selectedFeaturedImage === removedUrl) {
+        setSelectedFeaturedImage(nextExisting[0] || uploadedImages[0] || "");
+      }
+    }
   };
 
   const handleFloorPlanUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -809,16 +851,20 @@ export function PropertiesClient({
           pricing: {
             pricingMode:
               formData.transactionType === "Sale"
-                ? formData.pricingMode
+                ? isPlotPropertyType(formData.propertyType)
+                  ? "per_sqft"
+                  : formData.pricingMode
                 : "overall",
             price:
               formData.transactionType === "Sale" &&
+              !isPlotPropertyType(formData.propertyType) &&
               formData.pricingMode === "overall"
                 ? Number(formData.price)
                 : undefined,
             pricePerUnitArea:
               formData.transactionType === "Sale" &&
-              formData.pricingMode === "per_sqft"
+              (isPlotPropertyType(formData.propertyType) ||
+                formData.pricingMode === "per_sqft")
                 ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
@@ -828,6 +874,9 @@ export function PropertiesClient({
           },
           areaDetails: {
             carpetArea: Number(formData.carpetArea),
+            ...(isPlotPropertyType(formData.propertyType)
+              ? { plotArea: Number(formData.carpetArea) }
+              : {}),
             areaUnit: formData.areaUnit,
           },
           ...(hideResidentialSpecs
@@ -841,8 +890,14 @@ export function PropertiesClient({
                 amenities: formData.amenities,
               }),
           media: {
-            featuredImage: uploadedImages[0] || "",
+            featuredImage:
+              selectedFeaturedImage && uploadedImages.includes(selectedFeaturedImage)
+                ? selectedFeaturedImage
+                : uploadedImages[0] || "",
             images: uploadedImages,
+            hiddenWebsiteImages: hiddenWebsiteImages.filter((u) =>
+              uploadedImages.includes(u),
+            ),
             floorPlanMaps: floorPlans,
             brochureUrl: brochureUrl || "",
             brochureMimeType: brochureMimeType || "",
@@ -864,6 +919,8 @@ export function PropertiesClient({
       toast.success(`Property ${json.data.propertyId} listed successfully`);
       setIsCreateModalOpen(false);
       setUploadedImages([]);
+      setSelectedFeaturedImage("");
+      setHiddenWebsiteImages([]);
       setFloorPlans([]);
       setBrochureUrl("");
       setBrochureMimeType("");
@@ -886,6 +943,14 @@ export function PropertiesClient({
     setFormData(initialState.formData);
     setUploadedImages([]);
     setExistingImages(initialState.existingImages);
+    setSelectedFeaturedImage(
+      p.media?.featuredImage || initialState.existingImages[0] || "",
+    );
+    setHiddenWebsiteImages(
+      Array.isArray(p.media?.hiddenWebsiteImages)
+        ? p.media.hiddenWebsiteImages
+        : [],
+    );
     setFloorPlans(initialState.floorPlans);
     setBrochureUrl(initialState.brochureUrl);
     setBrochureMimeType(initialState.brochureMimeType);
@@ -937,6 +1002,12 @@ export function PropertiesClient({
 
       setSelectedOwnerLabel(freshState.selectedOwnerLabel);
       setFormData(freshState.formData);
+      if (json.data?.media?.featuredImage) {
+        setSelectedFeaturedImage(json.data.media.featuredImage);
+      }
+      if (Array.isArray(json.data?.media?.hiddenWebsiteImages)) {
+        setHiddenWebsiteImages(json.data.media.hiddenWebsiteImages);
+      }
       setExistingImages(freshState.existingImages);
       setFloorPlans(freshState.floorPlans);
       setBrochureUrl(freshState.brochureUrl);
@@ -975,16 +1046,20 @@ export function PropertiesClient({
           pricing: {
             pricingMode:
               formData.transactionType === "Sale"
-                ? formData.pricingMode
+                ? isPlotPropertyType(formData.propertyType)
+                  ? "per_sqft"
+                  : formData.pricingMode
                 : "overall",
             price:
               formData.transactionType === "Sale" &&
+              !isPlotPropertyType(formData.propertyType) &&
               formData.pricingMode === "overall"
                 ? Number(formData.price)
                 : undefined,
             pricePerUnitArea:
               formData.transactionType === "Sale" &&
-              formData.pricingMode === "per_sqft"
+              (isPlotPropertyType(formData.propertyType) ||
+                formData.pricingMode === "per_sqft")
                 ? Number(formData.pricePerUnitArea)
                 : undefined,
             monthlyRent:
@@ -994,6 +1069,9 @@ export function PropertiesClient({
           },
           areaDetails: {
             carpetArea: Number(formData.carpetArea),
+            ...(isPlotPropertyType(formData.propertyType)
+              ? { plotArea: Number(formData.carpetArea) }
+              : {}),
             areaUnit: formData.areaUnit,
           },
           ...(hideResidentialSpecs
@@ -1007,8 +1085,14 @@ export function PropertiesClient({
                 amenities: formData.amenities,
               }),
           media: {
-            featuredImage: allImages[0] || "",
+            featuredImage:
+              selectedFeaturedImage && allImages.includes(selectedFeaturedImage)
+                ? selectedFeaturedImage
+                : allImages[0] || "",
             images: allImages,
+            hiddenWebsiteImages: hiddenWebsiteImages.filter((u) =>
+              allImages.includes(u),
+            ),
             floorPlanMaps: floorPlans,
             brochureUrl: brochureUrl || "",
             brochureMimeType: brochureMimeType || "",
@@ -1030,6 +1114,8 @@ export function PropertiesClient({
       setEditingPropertyId(null);
       setUploadedImages([]);
       setExistingImages([]);
+      setSelectedFeaturedImage("");
+      setHiddenWebsiteImages([]);
       setFloorPlans([]);
       setBrochureUrl("");
       setBrochureMimeType("");
@@ -2168,9 +2254,21 @@ export function PropertiesClient({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Property Images (Upload)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Property Images (Upload)
+                    </label>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        Total Images: {uploadedImages.length}
+                      </span>
+                      {uploadedImages.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Website: {uploadedImages.filter((u) => !hiddenWebsiteImages.includes(u)).length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                   <input
                     type="file"
                     multiple
@@ -2195,31 +2293,78 @@ export function PropertiesClient({
                   )}
                   {/* Uploaded Images List in Create Modal */}
                   {uploadedImages.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {uploadedImages.map((imgUrl, idx) => (
-                        <div
-                          key={`new-${idx}`}
-                          className="relative size-12 rounded-lg overflow-hidden border-2 border-emerald-500 group shadow-xs"
-                          title="Uploaded Photo"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Upload ${idx + 1}`}
-                            className="size-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeUploadedImage(idx)}
-                            className="absolute inset-0 bg-red-600/80 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity font-bold cursor-pointer"
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2">
+                      {uploadedImages.map((imgUrl, idx) => {
+                        const showOnWebsite = !hiddenWebsiteImages.includes(imgUrl);
+                        const isCover =
+                          (selectedFeaturedImage || uploadedImages[0]) === imgUrl;
+                        return (
+                          <div
+                            key={`new-${idx}`}
+                            className={`rounded-xl border bg-white overflow-hidden shadow-2xs flex flex-col ${
+                              isCover ? "border-amber-500 ring-1 ring-amber-400" : "border-slate-200"
+                            }`}
                           >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
+                            <div className="relative h-24 bg-slate-100 group">
+                              <img
+                                src={imgUrl}
+                                alt={`Upload ${idx + 1}`}
+                                className="size-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFeaturedImage(imgUrl)}
+                                className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold transition cursor-pointer ${
+                                  isCover
+                                    ? "bg-amber-500 text-white shadow-xs"
+                                    : "bg-black/65 text-white hover:bg-amber-500"
+                                }`}
+                                title="Set as Cover Image"
+                              >
+                                {isCover ? "★ Cover" : "Set Cover"}
+                              </button>
+                              <div className="absolute top-1 right-1 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      title: formData.title || "Property Photo Preview",
+                                      propertyId: "NEW",
+                                      images: uploadedImages,
+                                      currentIndex: idx,
+                                    })
+                                  }
+                                  className="p-1 rounded-md bg-slate-900/75 text-white hover:bg-blue-600 transition cursor-pointer"
+                                  title="Preview Image"
+                                >
+                                  <Eye className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeUploadedImage(idx)}
+                                  className="p-1 rounded-md bg-red-600/85 text-white hover:bg-red-700 transition text-[11px] leading-none font-bold cursor-pointer"
+                                  title="Remove Image"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                            <label className="px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border-t border-slate-200 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={showOnWebsite}
+                                onChange={() => toggleWebsiteImageVisibility(imgUrl)}
+                                className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              />
+                              <span className="truncate">Show on Website</span>
+                            </label>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2306,15 +2451,20 @@ export function PropertiesClient({
 
               {/* Floor Plans & Multi-floor Map Upload Section */}
               <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Layers className="size-4 text-blue-600" />
                     <span className="text-xs font-bold text-slate-800">
                       Interactive Floor Maps / Blueprints
                     </span>
                     <span className="text-[10px] bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">
-                      Multi-Floor Supported
+                      Total: {floorPlans.length}
                     </span>
+                    {floorPlans.length > 0 && (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold px-2 py-0.5 rounded-full">
+                        Website: {floorPlans.filter((fp) => fp.showOnWebsite !== false).length}
+                      </span>
+                    )}
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer transition">
                     <Plus className="size-3.5" />
@@ -2356,9 +2506,9 @@ export function PropertiesClient({
                     {floorPlans.map((fp, idx) => (
                       <div
                         key={idx}
-                        className="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3 shadow-xs"
+                        className="bg-white p-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 shadow-xs"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="size-12 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
                             <img
                               src={fp.planImageUrl}
@@ -2391,13 +2541,42 @@ export function PropertiesClient({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => removeFloorPlan(idx)}
-                          className="text-red-500 hover:text-red-700 text-xs font-semibold px-2 py-1 rounded hover:bg-red-50 transition"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={fp.showOnWebsite !== false}
+                              onChange={(e) =>
+                                updateFloorPlanItem(idx, "showOnWebsite", e.target.checked)
+                              }
+                              className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Show on Website</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                title: fp.floorName || `Floor #${idx + 1}`,
+                                propertyId: "FLOOR",
+                                images: floorPlans.map((item) => item.planImageUrl),
+                                currentIndex: idx,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 text-[11px] font-semibold transition cursor-pointer"
+                            title="Preview Floor Map"
+                          >
+                            <Eye className="size-3.5" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFloorPlan(idx)}
+                            className="text-red-500 hover:text-red-700 text-xs font-semibold px-2 py-1 rounded hover:bg-red-50 transition cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2438,6 +2617,9 @@ export function PropertiesClient({
                         ...formData,
                         propertyType: val,
                         propertyCategory: inferPropertyCategory(val),
+                        ...(isPlotPropertyType(val)
+                          ? { pricingMode: "per_sqft" }
+                          : {}),
                       })
                     }
                     placeholder="Search / Select Property Type..."
@@ -2512,144 +2694,162 @@ export function PropertiesClient({
                 </div>
               </div>
 
-              {formData.transactionType === "Sale" && (
-                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                  <span className="text-[11px] font-semibold text-slate-700">
-                    Price Valuation Mode
-                  </span>
-                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({ ...formData, pricingMode: "overall" })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                        formData.pricingMode === "overall"
-                          ? "bg-blue-600 text-white"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Overall Value
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({ ...formData, pricingMode: "per_sqft" })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                        formData.pricingMode === "per_sqft"
-                          ? "bg-blue-600 text-white"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Per Sq. Ft.
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                {formData.transactionType === "Sale" ? (
-                  formData.pricingMode === "per_sqft" ? (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Rate per Sq. Ft. (₹ / sq.ft) *
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
-                          })
+              {formData.transactionType === "Sale" && (() => {
+                const plotOnly = isPlotPropertyType(formData.propertyType);
+                return (
+                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Price Valuation Mode
+                    </span>
+                    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                      {!plotOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({ ...formData, pricingMode: "overall" })
+                          }
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                            formData.pricingMode === "overall"
+                              ? "bg-blue-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Overall Value
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData({ ...formData, pricingMode: "per_sqft" })
                         }
-                        placeholder="e.g. 100"
-                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                          plotOnly || formData.pricingMode === "per_sqft"
+                            ? "bg-blue-600 text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Per Sq. Ft.
+                      </button>
                     </div>
-                  ) : (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Sale Price (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={formData.price > 0 ? formData.price : ""}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            price: e.target.value === "" ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder="e.g. 9500000"
-                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  )
-                ) : (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Monthly Rent (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
-                        })
-                      }
-                      placeholder="e.g. 25000"
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
                   </div>
-                )}
+                );
+              })()}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {(() => {
+                const plotOnly = isPlotPropertyType(formData.propertyType);
+                const effectiveMode =
+                  formData.transactionType === "Sale" &&
+                  (plotOnly || formData.pricingMode === "per_sqft")
+                    ? "per_sqft"
+                    : "overall";
+                const areaMeta = getPropertyAreaMeta(
+                  formData.propertyType,
+                  effectiveMode,
+                );
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      {formData.transactionType === "Sale" ? (
+                        effectiveMode === "per_sqft" ? (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Rate per Sq. Ft. (₹ / sq.ft) *
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                                })
+                              }
+                              placeholder="e.g. 100"
+                              className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Sale Price (₹) *
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={formData.price > 0 ? formData.price : ""}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  price: e.target.value === "" ? 0 : Number(e.target.value),
+                                })
+                              }
+                              placeholder="e.g. 9500000"
+                              className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                        )
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Monthly Rent (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
+                              })
+                            }
+                            placeholder="e.g. 25000"
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {areaMeta.formLabel}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.carpetArea > 0 ? formData.carpetArea : ""}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder={areaMeta.placeholder}
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+
                     {formData.transactionType === "Sale" &&
-                    formData.pricingMode === "per_sqft"
-                      ? "Total Area (Sq. Ft.)"
-                      : "Carpet Area (Sq. Ft.)"}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
-                      })
-                    }
-                    placeholder="e.g. 1250"
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
-              {formData.transactionType === "Sale" &&
-                formData.pricingMode === "per_sqft" && (
-                  <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
-                    <span>
-                      Website Price Display:{" "}
-                      <strong>
-                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
-                      </strong>
-                    </span>
-                    <span>
-                      Total Area:{" "}
-                      <strong>
-                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
-                      </strong>
-                    </span>
-                  </div>
-                )}
+                      effectiveMode === "per_sqft" && (
+                        <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                          <span>
+                            Website Price Display:{" "}
+                            <strong>
+                              ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                            </strong>
+                          </span>
+                          <span>
+                            {areaMeta.shortLabel}:{" "}
+                            <strong>
+                              {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                            </strong>
+                          </span>
+                        </div>
+                      )}
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2672,9 +2872,31 @@ export function PropertiesClient({
                   <label className="block text-xs font-semibold text-slate-700">
                     Google Maps Embed Location (Optional)
                   </label>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    Embed URL or &lt;iframe&gt; code
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {extractGoogleMapsEmbedSrc(formData.googleMapsEmbedUrl) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMapPreviewModal({
+                            title: formData.title || "Property Location",
+                            subtitle: [formData.address, formData.city]
+                              .filter(Boolean)
+                              .join(", "),
+                            embedUrl: extractGoogleMapsEmbedSrc(
+                              formData.googleMapsEmbedUrl,
+                            ),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                      >
+                        <MapPin className="size-3" />
+                        <span>Show Map</span>
+                      </button>
+                    )}
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      Embed URL or &lt;iframe&gt; code
+                    </span>
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -2796,9 +3018,21 @@ export function PropertiesClient({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Add More Images (Upload)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Add More Images (Upload)
+                    </label>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        Total Images: {existingImages.length + uploadedImages.length}
+                      </span>
+                      {(existingImages.length + uploadedImages.length) > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Website: {[...existingImages, ...uploadedImages].filter((u) => !hiddenWebsiteImages.includes(u)).length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                   <input
                     type="file"
                     multiple
@@ -2823,61 +3057,157 @@ export function PropertiesClient({
                   )}
                   {/* Existing & Uploaded Images List in Edit Modal */}
                   {(existingImages.length > 0 || uploadedImages.length > 0) && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {existingImages.map((imgUrl, idx) => (
-                        <div
-                          key={`exist-${idx}`}
-                          className="relative size-12 rounded-lg overflow-hidden border-2 border-slate-300 group shadow-xs"
-                          title="Existing Property Photo (Click ✕ to delete)"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Existing Photo ${idx + 1}`}
-                            className="size-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeExistingImage(idx)}
-                            className="absolute inset-0 bg-red-600/80 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity font-bold cursor-pointer"
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2">
+                      {existingImages.map((imgUrl, idx) => {
+                        const showOnWebsite = !hiddenWebsiteImages.includes(imgUrl);
+                        const allImgs = [...existingImages, ...uploadedImages];
+                        const isCover =
+                          (selectedFeaturedImage || allImgs[0]) === imgUrl;
+                        return (
+                          <div
+                            key={`exist-${idx}`}
+                            className={`rounded-xl border bg-white overflow-hidden shadow-2xs flex flex-col ${
+                              isCover ? "border-amber-500 ring-1 ring-amber-400" : "border-slate-200"
+                            }`}
                           >
-                            ✕
-                          </button>
-                          <span className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[9px] text-center leading-tight">
-                            Saved
-                          </span>
-                        </div>
-                      ))}
-                      {uploadedImages.map((imgUrl, idx) => (
-                        <div
-                          key={`new-${idx}`}
-                          className="relative size-12 rounded-lg overflow-hidden border-2 border-emerald-500 group shadow-xs"
-                          title="New Uploaded Photo (Will be saved on submit)"
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`New Upload ${idx + 1}`}
-                            className="size-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeUploadedImage(idx)}
-                            className="absolute inset-0 bg-red-600/80 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity font-bold cursor-pointer"
+                            <div className="relative h-24 bg-slate-100 group">
+                              <img
+                                src={imgUrl}
+                                alt={`Existing Photo ${idx + 1}`}
+                                className="size-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFeaturedImage(imgUrl)}
+                                className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold transition cursor-pointer ${
+                                  isCover
+                                    ? "bg-amber-500 text-white shadow-xs"
+                                    : "bg-black/65 text-white hover:bg-amber-500"
+                                }`}
+                                title="Set as Cover Image"
+                              >
+                                {isCover ? "★ Cover" : "Set Cover"}
+                              </button>
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-semibold">
+                                Saved
+                              </span>
+                              <div className="absolute top-1 right-1 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      title: formData.title || "Property Photo Preview",
+                                      propertyId: "EDIT",
+                                      images: allImgs,
+                                      currentIndex: idx,
+                                    })
+                                  }
+                                  className="p-1 rounded-md bg-slate-900/75 text-white hover:bg-blue-600 transition cursor-pointer"
+                                  title="Preview Image"
+                                >
+                                  <Eye className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeExistingImage(idx)}
+                                  className="p-1 rounded-md bg-red-600/85 text-white hover:bg-red-700 transition text-[11px] leading-none font-bold cursor-pointer"
+                                  title="Remove Image"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                            <label className="px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border-t border-slate-200 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={showOnWebsite}
+                                onChange={() => toggleWebsiteImageVisibility(imgUrl)}
+                                className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              />
+                              <span className="truncate">Show on Website</span>
+                            </label>
+                          </div>
+                        );
+                      })}
+                      {uploadedImages.map((imgUrl, idx) => {
+                        const showOnWebsite = !hiddenWebsiteImages.includes(imgUrl);
+                        const allImgs = [...existingImages, ...uploadedImages];
+                        const isCover =
+                          (selectedFeaturedImage || allImgs[0]) === imgUrl;
+                        return (
+                          <div
+                            key={`new-${idx}`}
+                            className={`rounded-xl border bg-white overflow-hidden shadow-2xs flex flex-col ${
+                              isCover ? "border-amber-500 ring-1 ring-amber-400" : "border-emerald-400"
+                            }`}
                           >
-                            ✕
-                          </button>
-                          <span className="absolute bottom-0 left-0 right-0 bg-emerald-700 text-white text-[9px] text-center leading-tight">
-                            New
-                          </span>
-                        </div>
-                      ))}
+                            <div className="relative h-24 bg-slate-100 group">
+                              <img
+                                src={imgUrl}
+                                alt={`New Upload ${idx + 1}`}
+                                className="size-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFeaturedImage(imgUrl)}
+                                className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold transition cursor-pointer ${
+                                  isCover
+                                    ? "bg-amber-500 text-white shadow-xs"
+                                    : "bg-black/65 text-white hover:bg-amber-500"
+                                }`}
+                                title="Set as Cover Image"
+                              >
+                                {isCover ? "★ Cover" : "Set Cover"}
+                              </button>
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-semibold">
+                                New
+                              </span>
+                              <div className="absolute top-1 right-1 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      title: formData.title || "Property Photo Preview",
+                                      propertyId: "EDIT",
+                                      images: allImgs,
+                                      currentIndex: existingImages.length + idx,
+                                    })
+                                  }
+                                  className="p-1 rounded-md bg-slate-900/75 text-white hover:bg-blue-600 transition cursor-pointer"
+                                  title="Preview Image"
+                                >
+                                  <Eye className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeUploadedImage(idx)}
+                                  className="p-1 rounded-md bg-red-600/85 text-white hover:bg-red-700 transition text-[11px] leading-none font-bold cursor-pointer"
+                                  title="Remove Image"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                            <label className="px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border-t border-slate-200 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={showOnWebsite}
+                                onChange={() => toggleWebsiteImageVisibility(imgUrl)}
+                                className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              />
+                              <span className="truncate">Show on Website</span>
+                            </label>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2964,15 +3294,20 @@ export function PropertiesClient({
 
               {/* Floor Plans & Multi-floor Map Upload Section */}
               <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Layers className="size-4 text-blue-600" />
                     <span className="text-xs font-bold text-slate-800">
                       Interactive Floor Maps / Blueprints
                     </span>
                     <span className="text-[10px] bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">
-                      Multi-Floor Supported
+                      Total: {floorPlans.length}
                     </span>
+                    {floorPlans.length > 0 && (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold px-2 py-0.5 rounded-full">
+                        Website: {floorPlans.filter((fp) => fp.showOnWebsite !== false).length}
+                      </span>
+                    )}
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer transition">
                     <Plus className="size-3.5" />
@@ -3014,9 +3349,9 @@ export function PropertiesClient({
                     {floorPlans.map((fp, idx) => (
                       <div
                         key={idx}
-                        className="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3 shadow-xs"
+                        className="bg-white p-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 shadow-xs"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="size-12 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
                             <img
                               src={fp.planImageUrl}
@@ -3049,13 +3384,42 @@ export function PropertiesClient({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => removeFloorPlan(idx)}
-                          className="text-red-500 hover:text-red-700 text-xs font-semibold px-2 py-1 rounded hover:bg-red-50 transition"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={fp.showOnWebsite !== false}
+                              onChange={(e) =>
+                                updateFloorPlanItem(idx, "showOnWebsite", e.target.checked)
+                              }
+                              className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Show on Website</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                title: fp.floorName || `Floor #${idx + 1}`,
+                                propertyId: "FLOOR",
+                                images: floorPlans.map((item) => item.planImageUrl),
+                                currentIndex: idx,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 text-[11px] font-semibold transition cursor-pointer"
+                            title="Preview Floor Map"
+                          >
+                            <Eye className="size-3.5" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFloorPlan(idx)}
+                            className="text-red-500 hover:text-red-700 text-xs font-semibold px-2 py-1 rounded hover:bg-red-50 transition cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -3096,6 +3460,9 @@ export function PropertiesClient({
                         ...formData,
                         propertyType: val,
                         propertyCategory: inferPropertyCategory(val),
+                        ...(isPlotPropertyType(val)
+                          ? { pricingMode: "per_sqft" }
+                          : {}),
                       })
                     }
                     placeholder="Search / Select Property Type..."
@@ -3170,144 +3537,162 @@ export function PropertiesClient({
                 </div>
               </div>
 
-              {formData.transactionType === "Sale" && (
-                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                  <span className="text-[11px] font-semibold text-slate-700">
-                    Price Valuation Mode
-                  </span>
-                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({ ...formData, pricingMode: "overall" })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                        formData.pricingMode === "overall"
-                          ? "bg-indigo-600 text-white"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Overall Value
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({ ...formData, pricingMode: "per_sqft" })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                        formData.pricingMode === "per_sqft"
-                          ? "bg-indigo-600 text-white"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Per Sq. Ft.
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                {formData.transactionType === "Sale" ? (
-                  formData.pricingMode === "per_sqft" ? (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Rate per Sq. Ft. (₹ / sq.ft) *
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
-                          })
+              {formData.transactionType === "Sale" && (() => {
+                const plotOnly = isPlotPropertyType(formData.propertyType);
+                return (
+                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Price Valuation Mode
+                    </span>
+                    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                      {!plotOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({ ...formData, pricingMode: "overall" })
+                          }
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                            formData.pricingMode === "overall"
+                              ? "bg-indigo-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Overall Value
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData({ ...formData, pricingMode: "per_sqft" })
                         }
-                        placeholder="e.g. 100"
-                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                          plotOnly || formData.pricingMode === "per_sqft"
+                            ? "bg-indigo-600 text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Per Sq. Ft.
+                      </button>
                     </div>
-                  ) : (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Sale Price (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={formData.price > 0 ? formData.price : ""}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            price: e.target.value === "" ? 0 : Number(e.target.value),
-                          })
-                        }
-                        placeholder="e.g. 9500000"
-                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                  )
-                ) : (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Monthly Rent (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
-                        })
-                      }
-                      placeholder="e.g. 25000"
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
                   </div>
-                )}
+                );
+              })()}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {(() => {
+                const plotOnly = isPlotPropertyType(formData.propertyType);
+                const effectiveMode =
+                  formData.transactionType === "Sale" &&
+                  (plotOnly || formData.pricingMode === "per_sqft")
+                    ? "per_sqft"
+                    : "overall";
+                const areaMeta = getPropertyAreaMeta(
+                  formData.propertyType,
+                  effectiveMode,
+                );
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      {formData.transactionType === "Sale" ? (
+                        effectiveMode === "per_sqft" ? (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Rate per Sq. Ft. (₹ / sq.ft) *
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={formData.pricePerUnitArea > 0 ? formData.pricePerUnitArea : ""}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  pricePerUnitArea: e.target.value === "" ? 0 : Number(e.target.value),
+                                })
+                              }
+                              placeholder="e.g. 100"
+                              className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Sale Price (₹) *
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={formData.price > 0 ? formData.price : ""}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  price: e.target.value === "" ? 0 : Number(e.target.value),
+                                })
+                              }
+                              placeholder="e.g. 9500000"
+                              className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        )
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Monthly Rent (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={formData.monthlyRent > 0 ? formData.monthlyRent : ""}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                monthlyRent: e.target.value === "" ? 0 : Number(e.target.value),
+                              })
+                            }
+                            placeholder="e.g. 25000"
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {areaMeta.formLabel}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={formData.carpetArea > 0 ? formData.carpetArea : ""}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                          placeholder={areaMeta.placeholder}
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+
                     {formData.transactionType === "Sale" &&
-                    formData.pricingMode === "per_sqft"
-                      ? "Total Area (Sq. Ft.)"
-                      : "Carpet Area (Sq. Ft.)"}
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.carpetArea > 0 ? formData.carpetArea : ""}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        carpetArea: e.target.value === "" ? 0 : Number(e.target.value),
-                      })
-                    }
-                    placeholder="e.g. 1250"
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              {formData.transactionType === "Sale" &&
-                formData.pricingMode === "per_sqft" && (
-                  <div className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
-                    <span>
-                      Website Price Display:{" "}
-                      <strong>
-                        ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
-                      </strong>
-                    </span>
-                    <span>
-                      Total Area:{" "}
-                      <strong>
-                        {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
-                      </strong>
-                    </span>
-                  </div>
-                )}
+                      effectiveMode === "per_sqft" && (
+                        <div className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                          <span>
+                            Website Price Display:{" "}
+                            <strong>
+                              ₹ {(formData.pricePerUnitArea || 0).toLocaleString("en-IN")} / sq.ft
+                            </strong>
+                          </span>
+                          <span>
+                            {areaMeta.shortLabel}:{" "}
+                            <strong>
+                              {(formData.carpetArea || 0).toLocaleString("en-IN")} sq.ft
+                            </strong>
+                          </span>
+                        </div>
+                      )}
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -3329,9 +3714,31 @@ export function PropertiesClient({
                   <label className="block text-xs font-semibold text-slate-700">
                     Google Maps Embed Location (Optional)
                   </label>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    Embed URL or &lt;iframe&gt; code
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {extractGoogleMapsEmbedSrc(formData.googleMapsEmbedUrl) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMapPreviewModal({
+                            title: formData.title || "Property Location",
+                            subtitle: [formData.address, formData.city]
+                              .filter(Boolean)
+                              .join(", "),
+                            embedUrl: extractGoogleMapsEmbedSrc(
+                              formData.googleMapsEmbedUrl,
+                            ),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                      >
+                        <MapPin className="size-3" />
+                        <span>Show Map</span>
+                      </button>
+                    )}
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      Embed URL or &lt;iframe&gt; code
+                    </span>
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -3411,7 +3818,7 @@ export function PropertiesClient({
       {/* Image Lightbox / Modal */}
       {previewMedia && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in"
           onClick={() => setPreviewMedia(null)}
         >
           <div
@@ -3811,6 +4218,16 @@ export function PropertiesClient({
           title={brochurePreviewModal.title}
           brochureUrl={brochurePreviewModal.url}
           mimeType={brochurePreviewModal.mimeType}
+        />
+      )}
+
+      {mapPreviewModal && (
+        <MapPreviewModal
+          isOpen={Boolean(mapPreviewModal)}
+          onClose={() => setMapPreviewModal(null)}
+          title={mapPreviewModal.title}
+          subtitle={mapPreviewModal.subtitle}
+          embedUrl={mapPreviewModal.embedUrl}
         />
       )}
 

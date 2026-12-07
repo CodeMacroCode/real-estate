@@ -288,11 +288,7 @@ export default async function PublicPropertyDetailPage({
 
                 <p className="mt-2 text-xs sm:text-sm text-muted-ink flex items-center gap-1.5">
                   <MapPin className="size-4 text-brass shrink-0" strokeWidth={1.5} />
-                  <span>
-                    {property.location.address ? `${property.location.address}, ` : ""}
-                    {property.location.city}
-                    {property.location.pincode ? ` - ${property.location.pincode}` : ""}
-                  </span>
+                  <span>{property.location.city}</span>
                 </p>
 
                 <div className="mt-6 pt-6 border-t border-line flex flex-wrap items-baseline justify-between gap-4">
@@ -362,7 +358,7 @@ export default async function PublicPropertyDetailPage({
                   Property Dossier &amp; Status
                 </h3>
                 <div className="text-xs sm:text-sm text-body-muted leading-relaxed">
-                  Verified {property.propertyCategory} {property.propertyType} located at {property.location.address}, {property.location.city}. Ready for immediate documentation inspection and title vetting.
+                  Verified {property.propertyCategory} {property.propertyType} located in {property.location.city}. Ready for immediate documentation inspection and title vetting.
                 </div>
               </div>
 
@@ -452,7 +448,6 @@ export default async function PublicPropertyDetailPage({
                 furnishing={property.residentialSpecs?.furnishing}
                 facing={property.residentialSpecs?.facing}
                 city={property.location.city}
-                address={property.location.address}
                 amenities={property.amenities}
                 propertyImages={property.media.images}
               />

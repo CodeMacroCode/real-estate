@@ -61,6 +61,7 @@ export interface SsrPropertyItem {
   media?: {
     featuredImage?: string;
     images?: string[];
+    hiddenWebsiteImages?: string[];
     floorPlans?: string[];
     brochureUrl?: string;
     brochureMimeType?: string;
@@ -287,6 +288,9 @@ export async function getSsrProperties({
     media: {
       featuredImage: doc.media?.featuredImage || "",
       images: Array.isArray(doc.media?.images) ? doc.media.images : [],
+      hiddenWebsiteImages: Array.isArray(doc.media?.hiddenWebsiteImages)
+        ? doc.media.hiddenWebsiteImages
+        : [],
       floorPlans: Array.isArray(doc.media?.floorPlans) ? doc.media.floorPlans : [],
       floorPlanMaps: Array.isArray(doc.media?.floorPlanMaps) ? doc.media.floorPlanMaps : [],
       brochureUrl: doc.media?.brochureUrl || "",

@@ -162,10 +162,14 @@ export interface SanitizedPublicProject {
     socialMediaUrl?: string;
     socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
+    featureImages?: Array<{ title: string; imageUrl: string }>;
   };
   totalUnits: number;
   availableUnits: number;
   carpetArea?: number;
+  pricingMode?: "overall" | "per_sqft";
+  price?: number;
+  pricePerUnitArea?: number;
   featuredOnWebsite: boolean;
   agency?: {
     adminId: string;
@@ -286,20 +290,35 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
         }
       : undefined,
     amenities: property.amenities || [],
-    media: {
-      featuredImage:
-        property.media?.featuredImage || property.media?.images?.[0] || "",
-      images: property.media?.images || [],
-      videos: property.media?.videos || [],
-      floorPlans: property.media?.floorPlans || [],
-      brochureUrl: property.media?.brochureUrl || "",
-      brochureMimeType: property.media?.brochureMimeType || "",
-      socialMediaUrl: property.media?.socialMediaUrl || "",
-      socialMediaUrls: normalizeSocialMediaUrls(
-        property.media?.socialMediaUrls,
-        property.media?.socialMediaUrl,
-      ),
-      floorPlanMaps: (property.media?.floorPlanMaps || []).map((fpm: any) => ({
+    media: (() => {
+      const hiddenSet = new Set<string>(
+        Array.isArray(property.media?.hiddenWebsiteImages)
+          ? property.media.hiddenWebsiteImages
+          : [],
+      );
+      const visibleImages = (
+        Array.isArray(property.media?.images) ? property.media.images : []
+      ).filter((url: string) => !hiddenSet.has(url));
+      const rawFeatured = property.media?.featuredImage || "";
+      const visibleFeatured =
+        rawFeatured && !hiddenSet.has(rawFeatured)
+          ? rawFeatured
+          : visibleImages[0] || "";
+      return {
+        featuredImage: visibleFeatured,
+        images: visibleImages,
+        videos: property.media?.videos || [],
+        floorPlans: property.media?.floorPlans || [],
+        brochureUrl: property.media?.brochureUrl || "",
+        brochureMimeType: property.media?.brochureMimeType || "",
+        socialMediaUrl: property.media?.socialMediaUrl || "",
+        socialMediaUrls: normalizeSocialMediaUrls(
+          property.media?.socialMediaUrls,
+          property.media?.socialMediaUrl,
+        ),
+        floorPlanMaps: (property.media?.floorPlanMaps || [])
+          .filter((fpm: any) => fpm && fpm.showOnWebsite !== false)
+          .map((fpm: any) => ({
         floorName: fpm.floorName || "Floor Plan",
         floorNumber: fpm.floorNumber,
         planImageUrl: fpm.planImageUrl,
@@ -312,7 +331,8 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
           category: h.category || "",
         })),
       })),
-    },
+      };
+    })(),
     featuredProperty: Boolean(property.publishing?.featuredProperty),
     publishedAt: property.publishing?.publishedAt
       ? new Date(property.publishing.publishedAt).toISOString()
@@ -381,8 +401,14 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
     amenities: project.amenities || [],
     description: project.description,
     media: {
-      coverImage: project.media?.coverImage,
-      images: project.media?.images || [],
+      coverImage:
+        project.media?.coverImageShowOnWebsite !== false
+          ? project.media?.coverImage
+          : "",
+      images:
+        project.media?.coverImageShowOnWebsite !== false
+          ? project.media?.images || []
+          : [],
       videos: project.media?.videos || [],
       brochureUrl: project.media?.brochureUrl,
       masterPlanUrl: project.media?.masterPlanUrl,
@@ -391,11 +417,31 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
         project.media?.socialMediaUrls,
         project.media?.socialMediaUrl,
       ),
-      floorPlans: project.media?.floorPlans || [],
+      floorPlans: Array.isArray(project.media?.floorPlans)
+        ? project.media.floorPlans.map((fp: any) => ({
+            title: String(fp?.title || ""),
+            imageUrl: String(fp?.imageUrl || ""),
+          }))
+        : [],
+      featureImages: Array.isArray(project.media?.featureImages)
+        ? project.media.featureImages
+            .filter((f: any) => f && f.showOnWebsite !== false)
+            .slice(0, 6)
+            .map((f: any) => ({
+              title: String(f?.title || ""),
+              imageUrl: String(f?.imageUrl || ""),
+              showOnWebsite: f?.showOnWebsite !== false,
+            }))
+        : [],
     },
     totalUnits: project.totalUnits || 0,
     availableUnits: project.availableUnits || 0,
     carpetArea: project.carpetArea ? Number(project.carpetArea) : undefined,
+    pricingMode: project.pricingMode === "per_sqft" ? "per_sqft" : "overall",
+    price: project.price ? Number(project.price) : undefined,
+    pricePerUnitArea: project.pricePerUnitArea
+      ? Number(project.pricePerUnitArea)
+      : undefined,
     featuredOnWebsite: Boolean(project.featuredOnWebsite),
     agency: project.adminId && typeof project.adminId === "object"
       ? {

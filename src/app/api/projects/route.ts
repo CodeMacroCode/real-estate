@@ -103,6 +103,9 @@ export async function POST(req: NextRequest) {
       location,
       reraNumber,
       carpetArea,
+      pricingMode,
+      price,
+      pricePerUnitArea,
       constructionStatus,
       launchDate,
       possessionDate,
@@ -165,12 +168,30 @@ export async function POST(req: NextRequest) {
       },
       reraNumber: reraNumber?.trim() || "",
       carpetArea: carpetArea ? Number(carpetArea) : undefined,
+      pricingMode: pricingMode === "per_sqft" ? "per_sqft" : "overall",
+      price: price ? Number(price) : undefined,
+      pricePerUnitArea: pricePerUnitArea ? Number(pricePerUnitArea) : undefined,
       constructionStatus: constructionStatus || "Under Construction",
       launchDate: launchDate ? new Date(launchDate) : undefined,
       possessionDate: possessionDate ? new Date(possessionDate) : undefined,
       amenities: Array.isArray(amenities) ? amenities : [],
       description: description || "",
-      media: media || { images: [], videos: [], floorPlans: [] },
+      media: media
+        ? {
+            ...media,
+            coverImageShowOnWebsite: media.coverImageShowOnWebsite !== false,
+            featureImages: Array.isArray(media.featureImages)
+              ? media.featureImages
+                  .map((f: any) => ({
+                    title: String(f?.title || "").trim(),
+                    imageUrl: String(f?.imageUrl || "").trim(),
+                    showOnWebsite: f?.showOnWebsite !== false,
+                  }))
+                  .filter((f: any) => Boolean(f.title || f.imageUrl))
+                  .slice(0, 6)
+              : [],
+          }
+        : { images: [], videos: [], floorPlans: [], featureImages: [], coverImageShowOnWebsite: true },
       totalUnits: 0,
       availableUnits: 0,
       bookedUnits: 0,

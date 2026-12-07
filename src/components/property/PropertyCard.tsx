@@ -179,13 +179,10 @@ export function PropertyCard({
             <Link href={propertyUrl}>{property.title}</Link>
           </h3>
 
-          {/* Locality */}
+          {/* City */}
           <p className="text-xs text-muted-ink mt-1 flex items-center gap-1 line-clamp-1">
             <MapPin className="size-3 text-brass shrink-0" strokeWidth={1.5} />
-            <span>
-              {property.location?.address ? `${property.location.address}, ` : ""}
-              {property.location?.city || "Nagpur"}
-            </span>
+            <span>{property.location?.city || "Nagpur"}</span>
           </p>
 
           {/* Spec strip: 3 cols (BHK | Bath | Area) for residential, or 2 cols (Type | Area) for commercial/land/investment */}

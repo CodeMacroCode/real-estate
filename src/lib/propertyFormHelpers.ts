@@ -4,6 +4,7 @@ export interface PropertyFloorPlanItem {
   floorName: string;
   floorNumber?: number;
   planImageUrl: string;
+  showOnWebsite?: boolean;
   hotspots?: Array<{
     id?: string;
     xPercent: number;
@@ -117,6 +118,7 @@ const COMMERCIAL_TOKENS = new Set([
 
 const LAND_TOKENS = new Set([
   "commercialland",
+  "commercialplot",
   "agriculturalland",
   "agriculturallandfarm",
   "agricultureland",
@@ -239,6 +241,114 @@ export function shouldHideResidentialSpecsSection(
     slug.includes("pre_leased") ||
     slug.includes("income_generat")
   );
+}
+
+/**
+ * Returns true when the property/project type is a Plot or Land type
+ * (Commercial Plot, Residential Plot, NA Plot, Commercial Land, Agricultural Land, etc.)
+ * where Price Valuation Mode is locked to Per Sq. Ft.
+ */
+export function isPlotPropertyType(propertyType?: string | null): boolean {
+  if (!propertyType || typeof propertyType !== "string") return false;
+  const token = normalizeToken(propertyType);
+  return (
+    token === "plot" ||
+    token === "naplot" ||
+    token === "commercialplot" ||
+    token === "residentialplot" ||
+    token.includes("plot") ||
+    token === "land" ||
+    token === "commercialland" ||
+    token === "agriculturalland" ||
+    token === "agricultureland" ||
+    token === "farmland" ||
+    token.endsWith("land") ||
+    token.includes("agricultur")
+  );
+}
+
+export interface PropertyAreaMeta {
+  formLabel: string;
+  shortLabel: string;
+  placeholder: string;
+  unitLabel: string;
+}
+
+/**
+ * Returns the contextual area/size label for a given property or project type
+ * (e.g. Plot Size for plots, Land Area for land/farms, Warehouse Area for
+ * warehouses, Built-up Area for commercial spaces, Carpet/Total Area for residential).
+ */
+export function getPropertyAreaMeta(
+  propertyType?: string | null,
+  pricingMode?: "overall" | "per_sqft",
+): PropertyAreaMeta {
+  const token = propertyType ? normalizeToken(propertyType) : "";
+
+  if (token.includes("plot")) {
+    return {
+      formLabel: "Plot Size (Sq. Ft.)",
+      shortLabel: "Plot Size",
+      placeholder: "e.g. 2400",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token === "land" ||
+    token === "commercialland" ||
+    token.includes("agricultur") ||
+    token.includes("farm") ||
+    token.endsWith("land")
+  ) {
+    return {
+      formLabel: "Land Area (Sq. Ft.)",
+      shortLabel: "Land Area",
+      placeholder: "e.g. 10000",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token.includes("warehouse") ||
+    token.includes("godown") ||
+    token.includes("industrial")
+  ) {
+    return {
+      formLabel: "Warehouse / Built-up Area (Sq. Ft.)",
+      shortLabel: "Warehouse Area",
+      placeholder: "e.g. 5000",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token.includes("office") ||
+    token.includes("retail") ||
+    token.includes("shop") ||
+    token.includes("showroom") ||
+    token.includes("coworking") ||
+    token.includes("preleased") ||
+    token.includes("incomegenerat") ||
+    token === "commercial"
+  ) {
+    return {
+      formLabel: "Built-up Area (Sq. Ft.)",
+      shortLabel: "Built-up Area",
+      placeholder: "e.g. 1500",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  return {
+    formLabel:
+      pricingMode === "per_sqft"
+        ? "Total Area (Sq. Ft.)"
+        : "Carpet Area (Sq. Ft.)",
+    shortLabel: pricingMode === "per_sqft" ? "Total Area" : "Carpet Area",
+    placeholder: "e.g. 1250",
+    unitLabel: "Sq. Ft.",
+  };
 }
 
 /**
@@ -401,7 +511,10 @@ export function extractPropertyFormState(
     selectedOwnerLabel,
     existingImages: Array.isArray(raw.media?.images) ? raw.media.images : [],
     floorPlans: Array.isArray(raw.media?.floorPlanMaps)
-      ? raw.media.floorPlanMaps
+      ? raw.media.floorPlanMaps.map((fp: any) => ({
+          ...fp,
+          showOnWebsite: fp?.showOnWebsite !== false,
+        }))
       : [],
     brochureUrl: typeof raw.media?.brochureUrl === "string" ? raw.media.brochureUrl : "",
     brochureMimeType:

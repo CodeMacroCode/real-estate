@@ -24,10 +24,14 @@ export interface IProjectDocument extends Document {
   launchDate?: Date;
   possessionDate?: Date;
   carpetArea?: number;
+  pricingMode?: "overall" | "per_sqft";
+  price?: number;
+  pricePerUnitArea?: number;
   amenities: string[];
   description?: string;
   media: {
     coverImage?: string;
+    coverImageShowOnWebsite?: boolean;
     images: string[];
     videos?: string[];
     brochureUrl?: string;
@@ -35,6 +39,7 @@ export interface IProjectDocument extends Document {
     socialMediaUrl?: string;
     socialMediaUrls?: string[];
     floorPlans?: Array<{ title: string; imageUrl: string }>;
+    featureImages?: Array<{ title: string; imageUrl: string; showOnWebsite?: boolean }>;
   };
   totalUnits: number;
   availableUnits: number;
@@ -97,10 +102,18 @@ const ProjectSchema = new Schema<IProjectDocument>(
     launchDate: { type: Date },
     possessionDate: { type: Date },
     carpetArea: { type: Number },
+    pricingMode: {
+      type: String,
+      enum: ["overall", "per_sqft"],
+      default: "overall",
+    },
+    price: { type: Number },
+    pricePerUnitArea: { type: Number },
     amenities: [{ type: String, trim: true }],
     description: { type: String, default: "" },
     media: {
       coverImage: { type: String },
+      coverImageShowOnWebsite: { type: Boolean, default: true },
       images: [{ type: String }],
       videos: [{ type: String }],
       brochureUrl: { type: String },
@@ -111,6 +124,13 @@ const ProjectSchema = new Schema<IProjectDocument>(
         {
           title: { type: String, required: true },
           imageUrl: { type: String, required: true },
+        },
+      ],
+      featureImages: [
+        {
+          title: { type: String, trim: true, default: "" },
+          imageUrl: { type: String, trim: true, default: "" },
+          showOnWebsite: { type: Boolean, default: true },
         },
       ],
     },
@@ -147,6 +167,10 @@ ProjectSchema.index({
   "location.city": 1,
 });
 ProjectSchema.index({ adminId: 1, "seo.slug": 1 });
+
+if (process.env.NODE_ENV !== "production" && mongoose.models?.Project) {
+  delete mongoose.models.Project;
+}
 
 export const Project: Model<IProjectDocument> =
   mongoose.models.Project ||
