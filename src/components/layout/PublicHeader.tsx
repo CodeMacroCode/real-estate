@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Building,
   CheckCircle2,
+  Phone,
 } from "lucide-react";
 import { appendTenantQuery, resolvePortalTenant } from "@/lib/portalUtils";
 import { isPlatformHost } from "@/lib/domains/normalize";
@@ -70,6 +71,11 @@ export function PublicHeader({
   const displayName = settings?.branding?.companyName || agencyName || "Real Estate Agency";
   const displayTagline = settings?.branding?.tagline?.trim() || "";
   const logoUrl = settings?.branding?.logoUrl;
+  const officePhone =
+    settings?.contact?.phone?.trim() ||
+    settings?.contact?.alternatePhone?.trim() ||
+    settings?.contact?.whatsappNumber?.trim() ||
+    "";
   const homeHref = onCustomDomain
     ? "/"
     : appendTenantQuery("/portal-properties", tenant);
@@ -305,8 +311,19 @@ export function PublicHeader({
             )}
           </nav>
 
-          {/* Right Column Balancer (desktop) & Mobile Hamburger */}
-          <div className="flex items-center justify-end gap-3 md:justify-self-end">
+          {/* Right Column: Office Contact Number & Mobile Hamburger */}
+          <div className="flex items-center justify-end gap-2.5 md:justify-self-end">
+            {officePhone && (
+              <a
+                href={`tel:${officePhone}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] bg-ink-green text-paper hover:bg-deep-green border border-brass/60 text-xs font-bold whitespace-nowrap transition shadow-2xs"
+                title={`Call ${displayName}: ${officePhone}`}
+              >
+                <Phone className="size-3.5 text-brass shrink-0" strokeWidth={2} />
+                <span className="hidden sm:inline">{officePhone}</span>
+                <span className="sm:hidden">Call</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}

@@ -83,14 +83,35 @@ const DEFAULT_PRELOADED_TESTIMONIALS = [
   },
 ];
 
+const MAX_HERO_TEXT_CHARS = 30;
+
+function clampToMaxChars(text: string, maxChars: number): string {
+  if (!text) return "";
+  return text.length > maxChars ? text.slice(0, maxChars) : text;
+}
+
 function withPreloadedTestimonials(settings: any) {
   const base = settings || {};
   const existing = Array.isArray(base.testimonials) ? base.testimonials : [];
+  const existingHero = base.hero || {};
+  const heroWithDefaults = {
+    ...existingHero,
+    eyebrowText: existingHero.eyebrowText?.trim()
+      ? existingHero.eyebrowText
+      : "Your Search For Home",
+    headline: existingHero.headline?.trim()
+      ? existingHero.headline
+      : "Your Search For Home Ends Here",
+  };
   if (existing.length > 0) {
-    return base;
+    return {
+      ...base,
+      hero: heroWithDefaults,
+    };
   }
   return {
     ...base,
+    hero: heroWithDefaults,
     testimonials: DEFAULT_PRELOADED_TESTIMONIALS.map((item) => ({ ...item })),
   };
 }
@@ -796,40 +817,94 @@ export function WebmasterModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Eyebrow Text (Small Uppercase Label)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Eyebrow Text (Small Uppercase Label)
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.eyebrowText || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.eyebrowText || "").length} / {MAX_HERO_TEXT_CHARS} chars
+                  </span>
+                </div>
                 <input
                   type="text"
-                  value={formData.hero?.eyebrowText || ""}
-                  onChange={(e) => handleChange("hero", "eyebrowText", e.target.value)}
-                  placeholder="e.g. OFFICIAL REAL ESTATE GAZETTE • NAGPUR CENTRAL"
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.eyebrowText || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "eyebrowText",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Your Search For Home"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Hero Big Headline
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Hero Big Headline
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.headline || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.headline || "").length} / {MAX_HERO_TEXT_CHARS} chars
+                  </span>
+                </div>
                 <input
                   type="text"
-                  value={formData.hero?.headline || ""}
-                  onChange={(e) => handleChange("hero", "headline", e.target.value)}
-                  placeholder="e.g. Find a home with the paperwork already in order."
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.headline || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "headline",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Your Search For Home Ends Here"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Hero Description / Subheading
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Hero Description / Subheading
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.subheadline || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.subheadline || "").length} / {MAX_HERO_TEXT_CHARS} chars (Center Aligned)
+                  </span>
+                </div>
                 <textarea
                   rows={3}
-                  value={formData.hero?.subheadline || ""}
-                  onChange={(e) => handleChange("hero", "subheadline", e.target.value)}
-                  placeholder="Direct buyer exchange featuring RERA-sanctioned apartments, clear-title layouts..."
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.subheadline || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "subheadline",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Direct buyer exchange..."
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>

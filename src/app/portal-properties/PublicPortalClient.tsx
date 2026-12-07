@@ -259,7 +259,7 @@ export default function PublicPortalClient({
           />
         )}
         <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl space-y-4">
+          <div className="max-w-3xl mx-auto text-center space-y-4">
             {heroSettings?.eyebrowText?.trim() && (
               <span
                 className={`text-xs uppercase tracking-[0.14em] font-bold block ${
@@ -284,7 +284,7 @@ export default function PublicPortalClient({
             )}
             {heroSettings?.subheadline?.trim() && (
               <p
-                className={`text-sm sm:text-base leading-relaxed max-w-xl ${
+                className={`text-sm sm:text-base leading-relaxed max-w-2xl mx-auto text-center ${
                   isLightGlass
                     ? "text-slate-800"
                     : heroCoverUrl
@@ -299,11 +299,11 @@ export default function PublicPortalClient({
         </div>
       </section>
 
-      {/* 4. Search panel overlapping the hero bottom (margin-top -72px) */}
+      {/* 4. Search panel overlapping the hero bottom */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-16 sm:-mt-20 relative z-20">
-        <div className="bg-card-white border-2 border-ink-green shadow-hard-brass p-6 sm:p-7">
-          {/* Tab row on top (All / Buy / Rent / Lease / Projects; active tab = solid green with white text) */}
-          <div className="flex items-center gap-1 border-b border-line pb-4 mb-6 overflow-x-auto">
+        <div className="rounded-[15px] bg-white/80 backdrop-blur-xl border border-white/70 ring-1 ring-ink-green/10 shadow-[0_20px_50px_rgba(14,59,46,0.14)] p-5 sm:p-7">
+          {/* Tab row on top */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-green/10 pb-3.5 mb-5">
             {[
               { id: "", label: "All" },
               { id: "Sale", label: "Buy" },
@@ -328,31 +328,25 @@ export default function PublicPortalClient({
                       applyQuery({ transactionType: tab.id });
                     }
                   }}
-                  className={`relative px-5 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                  className={`relative rounded-[5px] px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
                     isActive
-                      ? "bg-ink-green text-paper border border-ink-green"
-                      : "text-ink hover:text-ink-green hover:bg-paper"
+                      ? "bg-ink-green text-paper shadow-sm border-b-2 border-brass"
+                      : "text-ink/80 hover:text-ink-green hover:bg-white/75"
                   }`}
                 >
                   {tab.label}
-                  {isActive && (
-                    <motion.div
-                      layoutId="searchTabUnderline"
-                      className="absolute -bottom-[17px] left-0 right-0 h-[3px] bg-brass"
-                    />
-                  )}
                 </button>
               );
             })}
           </div>
 
-          {/* Search Inputs (UNDERLINE-only inputs: 2px green bottom border, small uppercase labels) */}
+          {/* Search Inputs */}
           <form
             onSubmit={handleFilterSubmit}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 items-end"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end"
           >
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1">
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1.5">
                 Search Term
               </label>
               <input
@@ -360,18 +354,18 @@ export default function PublicPortalClient({
                 placeholder="Locality, Landmark or Title..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full bg-paper px-3 py-2 text-sm text-ink border-b-2 border-ink-green focus:border-brass focus:outline-none"
+                className="w-full rounded-[5px] bg-white/75 backdrop-blur-xs px-3.5 py-2.5 text-sm text-ink border border-ink-green/15 focus:border-brass focus:ring-2 focus:ring-brass/20 focus:bg-white focus:outline-none transition-all"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1">
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1.5">
                 Category
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-paper px-3 py-2 text-sm text-ink border-b-2 border-ink-green focus:border-brass focus:outline-none cursor-pointer"
+                className="w-full rounded-[5px] bg-white/75 backdrop-blur-xs px-3.5 py-2.5 text-sm text-ink border border-ink-green/15 focus:border-brass focus:ring-2 focus:ring-brass/20 focus:bg-white focus:outline-none transition-all cursor-pointer"
               >
                 <option value="">All Typologies</option>
                 <option value="Residential">
@@ -385,13 +379,13 @@ export default function PublicPortalClient({
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1">
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1.5">
                 Bedrooms
               </label>
               <select
                 value={bedrooms}
                 onChange={(e) => setBedrooms(e.target.value)}
-                className="w-full bg-paper px-3 py-2 text-sm text-ink border-b-2 border-ink-green focus:border-brass focus:outline-none cursor-pointer"
+                className="w-full rounded-[5px] bg-white/75 backdrop-blur-xs px-3.5 py-2.5 text-sm text-ink border border-ink-green/15 focus:border-brass focus:ring-2 focus:ring-brass/20 focus:bg-white focus:outline-none transition-all cursor-pointer"
               >
                 <option value="">Any Configuration</option>
                 <option value="1">1 BHK</option>
@@ -402,13 +396,13 @@ export default function PublicPortalClient({
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1">
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-ink mb-1.5">
                 Max Budget
               </label>
               <select
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
-                className="w-full bg-paper px-3 py-2 text-sm text-ink border-b-2 border-ink-green focus:border-brass focus:outline-none cursor-pointer"
+                className="w-full rounded-[5px] bg-white/75 backdrop-blur-xs px-3.5 py-2.5 text-sm text-ink border border-ink-green/15 focus:border-brass focus:ring-2 focus:ring-brass/20 focus:bg-white focus:outline-none transition-all cursor-pointer"
               >
                 <option value="">Any Budget</option>
                 <option value="3000000">Up to ₹ 30 Lakh</option>
@@ -421,7 +415,7 @@ export default function PublicPortalClient({
             <div>
               <button
                 type="submit"
-                className="w-full py-2.5 px-4 bg-brass hover:bg-brass-hover text-paper text-xs font-bold uppercase tracking-wider border border-brass shadow-hard-green-sm transition-colors flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-5 rounded-[5px] bg-brass hover:bg-brass-hover text-paper text-xs font-bold uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Search className="size-4" strokeWidth={2} />
                 <span>Search Portal</span>

@@ -121,10 +121,15 @@ export async function upsertWebsiteSettings(
 ) {
   await connectToDatabase();
   const existingHero = (payload.hero || {}) as Partial<IWebsiteSettingDocument["hero"]>;
+  const clampChars = (val: unknown, max = 30) => {
+    const str = String(val ?? "");
+    return str.length > max ? str.slice(0, max) : str;
+  };
+
   const normalizedHero = {
-    eyebrowText: existingHero.eyebrowText ?? "",
-    headline: existingHero.headline ?? "",
-    subheadline: existingHero.subheadline ?? "",
+    eyebrowText: clampChars(existingHero.eyebrowText, 30),
+    headline: clampChars(existingHero.headline, 30),
+    subheadline: clampChars(existingHero.subheadline, 30),
     bannerType: existingHero.bannerType || "default_svg",
     customBannerUrl: existingHero.customBannerUrl ?? "",
     coverImageUrl: existingHero.coverImageUrl ?? "",
