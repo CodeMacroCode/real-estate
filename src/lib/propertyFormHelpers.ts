@@ -521,3 +521,78 @@ export function extractPropertyFormState(
       typeof raw.media?.brochureMimeType === "string" ? raw.media.brochureMimeType : "",
   };
 }
+
+/**
+ * Validates that an optional Google Maps Embed Location input is either blank,
+ * a valid Google Maps Embed URL (/maps/embed or output=embed), or an <iframe>
+ * snippet whose src points to a valid Google Maps Embed URL.
+ */
+export function validateGoogleMapsEmbedInput(raw?: string | null): {
+  valid: boolean;
+  embedUrl: string;
+  error?: string;
+} {
+  if (!raw || typeof raw !== "string" || !raw.trim()) {
+    return { valid: true, embedUrl: "" };
+  }
+
+  const trimmed = raw.trim();
+  let candidateUrl = "";
+
+  if (trimmed.toLowerCase().includes("<iframe")) {
+    const srcMatch = trimmed.match(/src=["'](.*?)["']/i);
+    if (!srcMatch || !srcMatch[1]?.trim()) {
+      return {
+        valid: false,
+        embedUrl: "",
+        error:
+          'Invalid <iframe> code: missing a valid src="..." Google Maps embed URL.',
+      };
+    }
+    candidateUrl = srcMatch[1].trim();
+  } else {
+    candidateUrl = trimmed;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidateUrl);
+  } catch {
+    return {
+      valid: false,
+      embedUrl: "",
+      error:
+        "Invalid format. Paste a Google Maps Embed URL (https://www.google.com/maps/embed?...) or <iframe> embed code.",
+    };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return {
+      valid: false,
+      embedUrl: "",
+      error: "Google Maps Embed URL must start with https:// or http://.",
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isGoogleMapsHost =
+    host === "www.google.com" ||
+    host === "google.com" ||
+    host === "maps.google.com" ||
+    host.endsWith(".google.com");
+
+  const isEmbedPath =
+    parsed.pathname.startsWith("/maps/embed") ||
+    parsed.searchParams.get("output") === "embed";
+
+  if (!isGoogleMapsHost || !isEmbedPath) {
+    return {
+      valid: false,
+      embedUrl: "",
+      error:
+        "Only Google Maps Embed URLs (/maps/embed or output=embed) or <iframe> embed codes are allowed.",
+    };
+  }
+
+  return { valid: true, embedUrl: candidateUrl };
+}

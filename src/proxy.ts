@@ -9,6 +9,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/api/auth/login",
   "/portal-properties",
+  "/portal-listings",
   "/portal-projects",
   "/portal-about",
   "/portal-testimonials",

@@ -9,6 +9,7 @@ import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProjects } from "@/services/projectService";
+import { validateGoogleMapsEmbedInput } from "@/lib/propertyFormHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -143,13 +144,14 @@ export async function POST(req: NextRequest) {
     const year = new Date().getFullYear();
     const projectId = `PRJ-${year}-${String(count + 1).padStart(4, "0")}`;
 
-    let cleanEmbedUrl = location?.googleMapsEmbedUrl?.trim() || "";
-    if (cleanEmbedUrl.includes("<iframe")) {
-      const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
-      if (match && match[1]) {
-        cleanEmbedUrl = match[1];
-      }
+    const mapCheck = validateGoogleMapsEmbedInput(location?.googleMapsEmbedUrl);
+    if (!mapCheck.valid) {
+      return errorResponse(
+        mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code",
+        400,
+      );
     }
+    const cleanEmbedUrl = mapCheck.embedUrl;
 
     const newProject = await Project.create({
       adminId: targetAdminId,

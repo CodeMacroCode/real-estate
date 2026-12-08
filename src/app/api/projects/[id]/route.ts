@@ -8,6 +8,7 @@ import { ProjectUnit } from "@/models/ProjectUnit";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
 import { getProjectStructureTree, recalculateProjectCounters } from "@/services/projectService";
+import { validateGoogleMapsEmbedInput } from "@/lib/propertyFormHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -145,16 +146,18 @@ export async function PATCH(
     if (body.isPublishedOnWebsite !== undefined) updateFields.isPublishedOnWebsite = body.isPublishedOnWebsite;
     if (body.featuredOnWebsite !== undefined) updateFields.featuredOnWebsite = body.featuredOnWebsite;
     if (body.location) {
-      let cleanEmbedUrl =
+      const embedInput =
         body.location.googleMapsEmbedUrl !== undefined
-          ? body.location.googleMapsEmbedUrl?.trim()
+          ? body.location.googleMapsEmbedUrl
           : project.location?.googleMapsEmbedUrl;
-      if (cleanEmbedUrl && cleanEmbedUrl.includes("<iframe")) {
-        const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
-        if (match && match[1]) {
-          cleanEmbedUrl = match[1];
-        }
+      const mapCheck = validateGoogleMapsEmbedInput(embedInput);
+      if (!mapCheck.valid) {
+        return errorResponse(
+          mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code",
+          400,
+        );
       }
+      const cleanEmbedUrl = mapCheck.embedUrl;
       updateFields.location = {
         ...project.location,
         ...body.location,

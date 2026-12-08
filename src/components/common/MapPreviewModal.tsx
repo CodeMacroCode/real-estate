@@ -2,22 +2,11 @@
 
 import React from "react";
 import { ExternalLink, MapPin, X } from "lucide-react";
+import { validateGoogleMapsEmbedInput } from "@/lib/propertyFormHelpers";
 
 export function extractGoogleMapsEmbedSrc(raw?: string | null): string {
-  if (!raw || typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-
-  if (trimmed.includes("<iframe")) {
-    const match = trimmed.match(/src=["'](.*?)["']/);
-    return match?.[1]?.trim() || "";
-  }
-
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-    return trimmed;
-  }
-
-  return "";
+  const res = validateGoogleMapsEmbedInput(raw);
+  return res.valid ? res.embedUrl : "";
 }
 
 interface MapPreviewModalProps {

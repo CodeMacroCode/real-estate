@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { appendTenantQuery } from "@/lib/portalUtils";
 import {
   Building,
   Search,
@@ -127,19 +129,36 @@ export function PublicListingsClient({
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* Header Banner */}
       <div className="bg-ink-green text-paper p-8 sm:p-10 border-2 border-brass shadow-hard-brass">
-        <div className="space-y-3">
-          <span className="text-xs uppercase font-bold tracking-[0.14em] text-brass block">
-            Verified Property Directory &bull; Buy, Rent &amp; Lease
-          </span>
-          <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-paper">
-            {agencyBranding
-              ? `${agencyBranding.agencyName} Properties`
-              : "All Verified Properties"}
-          </h1>
-          <p className="text-sm text-line/80 max-w-2xl leading-relaxed">
-            Explore residential homes, commercial spaces, and plots for sale,
-            rent, or lease. Filter by city, category, and configuration.
-          </p>
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div className="space-y-3">
+            <span className="text-xs uppercase font-bold tracking-[0.14em] text-brass block">
+              Verified Property Directory &bull; Buy, Rent &amp; Lease
+            </span>
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-paper">
+              {agencyBranding
+                ? `${agencyBranding.agencyName} Properties`
+                : "All Verified Properties"}
+            </h1>
+            <p className="text-sm text-line/80 max-w-2xl leading-relaxed">
+              Explore residential homes, commercial spaces, and plots for sale,
+              rent, or lease. Filter by city, category, and configuration.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-brass text-paper border border-brass">
+              Properties Directory
+            </span>
+            <Link
+              href={appendTenantQuery("/portal-projects", {
+                agency: activeAgencySlug,
+                adminId: activeAdminId,
+              })}
+              className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-card-white text-ink-green border border-line hover:border-ink-green"
+            >
+              Projects Register
+            </Link>
+          </div>
         </div>
       </div>
 

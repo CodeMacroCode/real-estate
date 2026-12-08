@@ -89,10 +89,10 @@ export function PublicProjectsClient({
 
           <div className="flex items-center gap-2">
             <Link
-              href={appendTenantQuery("/portal-properties", tenant)}
+              href={appendTenantQuery("/portal-listings", tenant)}
               className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-card-white text-ink-green border border-line hover:border-ink-green"
             >
-              Listings Directory
+              Properties Directory
             </Link>
             <span className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-brass text-paper border border-brass">
               Projects Register

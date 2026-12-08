@@ -274,7 +274,7 @@ export function PublicFooter({
               <li>
                 <Link
                   href={appendTenantQuery(
-                    "/portal-properties?transactionType=Sale",
+                    "/portal-listings?transactionType=Sale",
                     tenant,
                   )}
                   className="hover:text-brass transition-colors"
@@ -285,7 +285,7 @@ export function PublicFooter({
               <li>
                 <Link
                   href={appendTenantQuery(
-                    "/portal-properties?transactionType=Rent",
+                    "/portal-listings?transactionType=Rent",
                     tenant,
                   )}
                   className="hover:text-brass transition-colors"
@@ -304,7 +304,7 @@ export function PublicFooter({
               <li>
                 <Link
                   href={appendTenantQuery(
-                    "/portal-properties?category=Commercial",
+                    "/portal-listings?category=Commercial",
                     tenant,
                   )}
                   className="hover:text-brass transition-colors"
