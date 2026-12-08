@@ -132,13 +132,10 @@ export function ProjectCard({
             <Link href={projectUrl}>{project.name}</Link>
           </h3>
 
-          {/* Locality */}
+          {/* City */}
           <p className="text-xs text-muted-ink mt-1 flex items-center gap-1 line-clamp-1">
             <MapPin className="size-3 text-brass shrink-0" strokeWidth={1.5} />
-            <span>
-              {project.location?.address ? `${project.location.address}, ` : ""}
-              {project.location?.city || "Nagpur"}
-            </span>
+            <span>{project.location?.city || "Nagpur"}</span>
           </p>
 
           {/* RERA & Area Strip */}

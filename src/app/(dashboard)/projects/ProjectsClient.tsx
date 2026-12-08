@@ -39,8 +39,17 @@ import { SafeUser } from "@/types";
 import { toast } from "sonner";
 import { uploadFileWithProgress, isPdfAsset } from "@/lib/uploadWithProgress";
 import { BrochurePreviewModal } from "@/components/common/BrochurePreviewModal";
+import {
+  MapPreviewModal,
+  extractGoogleMapsEmbedSrc,
+} from "@/components/common/MapPreviewModal";
 import { SocialMediaLinksInput } from "@/components/common/SocialMediaLinksInput";
 import { normalizeSocialMediaUrls } from "@/lib/socialMediaUtils";
+import {
+  getPropertyAreaMeta,
+  isPlotPropertyType,
+  validateGoogleMapsEmbedInput,
+} from "@/lib/propertyFormHelpers";
 import {
   Table,
   TableHeader,
@@ -217,12 +226,20 @@ export function ProjectsClient({
     socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
+    pricingMode: "overall" as "overall" | "per_sqft",
+    price: "",
+    pricePerUnitArea: "",
     furnishing: "Unfurnished",
     amenities: [] as string[],
     isPublishedOnWebsite: true,
   });
   const [uploadedCoverImage, setUploadedCoverImage] = useState<string>("");
+  const [uploadedCoverShowOnWebsite, setUploadedCoverShowOnWebsite] = useState<boolean>(true);
   const [uploadedProjectImages, setUploadedProjectImages] = useState<string[]>([]);
+  const [uploadedFeatureImages, setUploadedFeatureImages] = useState<
+    Array<{ title: string; imageUrl: string; showOnWebsite?: boolean }>
+  >([]);
+  const [uploadingFeatureIdx, setUploadingFeatureIdx] = useState<number | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -240,12 +257,20 @@ export function ProjectsClient({
     socialMediaUrls: [] as string[],
     reraNumber: "",
     carpetArea: "",
+    pricingMode: "overall" as "overall" | "per_sqft",
+    price: "",
+    pricePerUnitArea: "",
     furnishing: "Unfurnished",
     amenities: [] as string[],
     isPublishedOnWebsite: true,
   });
   const [editCoverImage, setEditCoverImage] = useState<string>("");
+  const [editCoverShowOnWebsite, setEditCoverShowOnWebsite] = useState<boolean>(true);
   const [editProjectImages, setEditProjectImages] = useState<string[]>([]);
+  const [editFeatureImages, setEditFeatureImages] = useState<
+    Array<{ title: string; imageUrl: string; showOnWebsite?: boolean }>
+  >([]);
+  const [uploadingEditFeatureIdx, setUploadingEditFeatureIdx] = useState<number | null>(null);
   const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
   const [uploadedBrochureUrl, setUploadedBrochureUrl] = useState<string>("");
   const [editBrochureUrl, setEditBrochureUrl] = useState<string>("");
@@ -258,6 +283,11 @@ export function ProjectsClient({
   const [brochurePreviewModal, setBrochurePreviewModal] = useState<{
     title: string;
     url: string;
+  } | null>(null);
+  const [mapPreviewModal, setMapPreviewModal] = useState<{
+    title: string;
+    subtitle?: string;
+    embedUrl: string;
   } | null>(null);
   const [togglingPublishProjectId, setTogglingPublishProjectId] = useState<string | null>(null);
 
@@ -282,31 +312,46 @@ export function ProjectsClient({
   } | null>(null);
 
   const handleFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    const file = files?.[0];
+    if (!file) return;
     setIsUploadingImage(true);
     setImageUploadProgress(0);
     try {
-      const fileArr = Array.from(files);
-      const urls: string[] = [];
-      for (let i = 0; i < fileArr.length; i++) {
-        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
-          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
-          setImageUploadProgress(overall);
-        });
-        urls.push(uploaded.fileUrl);
-      }
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setImageUploadProgress(pct);
+      });
 
-      if (!uploadedCoverImage && urls.length > 0) {
-        setUploadedCoverImage(urls[0]);
-      }
-      setUploadedProjectImages((prev) => [...prev, ...urls]);
+      setUploadedCoverImage(uploaded.fileUrl);
+      setUploadedProjectImages([uploaded.fileUrl]);
       setImageUploadProgress(100);
-      toast.success(`${urls.length} image(s) uploaded successfully`);
+      toast.success("Cover image uploaded successfully");
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingImage(false);
       setTimeout(() => setImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleFeatureImageUpload = async (
+    files: FileList | null,
+    idx: number,
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    setUploadingFeatureIdx(idx);
+    try {
+      const uploaded = await uploadFileWithProgress(file);
+      setUploadedFeatureImages((prev) =>
+        prev.map((item, i) =>
+          i === idx ? { ...item, imageUrl: uploaded.fileUrl } : item,
+        ),
+      );
+      toast.success("Feature image uploaded");
+    } catch (err: any) {
+      toast.error(err.message || "Feature image upload failed");
+    } finally {
+      setUploadingFeatureIdx(null);
     }
   };
 
@@ -452,44 +497,79 @@ export function ProjectsClient({
       ),
       reraNumber: p.reraNumber || "",
       carpetArea: (p as any).carpetArea ? String((p as any).carpetArea) : "",
+      pricingMode: isPlotPropertyType(p.projectType)
+        ? "per_sqft"
+        : (p as any).pricingMode === "per_sqft"
+          ? "per_sqft"
+          : "overall",
+      price: (p as any).price ? String((p as any).price) : "",
+      pricePerUnitArea: (p as any).pricePerUnitArea
+        ? String((p as any).pricePerUnitArea)
+        : "",
       furnishing: (p as any).furnishing || "Unfurnished",
       amenities: Array.isArray(p.amenities) ? p.amenities : [],
       isPublishedOnWebsite: p.isPublishedOnWebsite,
     });
     const imgs = p.images || [];
-    setEditCoverImage(p.coverImage || imgs[0] || "");
-    setEditProjectImages(imgs.length > 0 ? imgs : p.coverImage ? [p.coverImage] : []);
+    const singleCover = p.coverImage || imgs[0] || "";
+    setEditCoverImage(singleCover);
+    setEditCoverShowOnWebsite(p.coverImageShowOnWebsite !== false);
+    setEditProjectImages(singleCover ? [singleCover] : []);
+    setEditFeatureImages(
+      Array.isArray(p.featureImages)
+        ? p.featureImages.slice(0, 6).map((f) => ({
+            title: f.title || "",
+            imageUrl: f.imageUrl || "",
+            showOnWebsite: f.showOnWebsite !== false,
+          }))
+        : [],
+    );
     setEditBrochureUrl(p.brochureUrl || "");
     refreshMasterOptions();
     setIsEditModalOpen(true);
   };
 
   const handleEditFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    const file = files?.[0];
+    if (!file) return;
     setIsUploadingEditImage(true);
     setEditImageUploadProgress(0);
     try {
-      const fileArr = Array.from(files);
-      const urls: string[] = [];
-      for (let i = 0; i < fileArr.length; i++) {
-        const uploaded = await uploadFileWithProgress(fileArr[i], (pct) => {
-          const overall = Math.round(((i + pct / 100) / fileArr.length) * 100);
-          setEditImageUploadProgress(overall);
-        });
-        urls.push(uploaded.fileUrl);
-      }
+      const uploaded = await uploadFileWithProgress(file, (pct) => {
+        setEditImageUploadProgress(pct);
+      });
 
-      if (!editCoverImage && urls.length > 0) {
-        setEditCoverImage(urls[0]);
-      }
-      setEditProjectImages((prev) => [...prev, ...urls]);
+      setEditCoverImage(uploaded.fileUrl);
+      setEditProjectImages([uploaded.fileUrl]);
       setEditImageUploadProgress(100);
-      toast.success(`${urls.length} image(s) uploaded successfully`);
+      toast.success("Cover image updated successfully");
     } catch (err: any) {
       toast.error(err.message || "Image upload failed");
     } finally {
       setIsUploadingEditImage(false);
       setTimeout(() => setEditImageUploadProgress(null), 600);
+    }
+  };
+
+  const handleEditFeatureImageUpload = async (
+    files: FileList | null,
+    idx: number,
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    setUploadingEditFeatureIdx(idx);
+    try {
+      const uploaded = await uploadFileWithProgress(file);
+      setEditFeatureImages((prev) =>
+        prev.map((item, i) =>
+          i === idx ? { ...item, imageUrl: uploaded.fileUrl } : item,
+        ),
+      );
+      toast.success("Feature image uploaded");
+    } catch (err: any) {
+      toast.error(err.message || "Feature image upload failed");
+    } finally {
+      setUploadingEditFeatureIdx(null);
     }
   };
 
@@ -516,6 +596,12 @@ export function ProjectsClient({
   const handleUpdateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProjectId) return;
+
+    const mapCheck = validateGoogleMapsEmbedInput(editFormData.googleMapsEmbedUrl);
+    if (!mapCheck.valid) {
+      toast.error(mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code");
+      return;
+    }
     try {
       setIsSubmitting(true);
       const res = await fetch(`/api/projects/${editingProjectId}`, {
@@ -528,6 +614,21 @@ export function ProjectsClient({
           constructionStatus: editFormData.constructionStatus,
           reraNumber: editFormData.reraNumber,
           carpetArea: editFormData.carpetArea ? Number(editFormData.carpetArea) : undefined,
+          pricingMode: isPlotPropertyType(editFormData.projectType)
+            ? "per_sqft"
+            : editFormData.pricingMode,
+          price:
+            !isPlotPropertyType(editFormData.projectType) &&
+            editFormData.pricingMode === "overall" &&
+            editFormData.price
+              ? Number(editFormData.price)
+              : undefined,
+          pricePerUnitArea:
+            (isPlotPropertyType(editFormData.projectType) ||
+              editFormData.pricingMode === "per_sqft") &&
+            editFormData.pricePerUnitArea
+              ? Number(editFormData.pricePerUnitArea)
+              : undefined,
           amenities: editFormData.amenities,
           furnishing: editFormData.furnishing,
           isPublishedOnWebsite: editFormData.isPublishedOnWebsite,
@@ -538,7 +639,16 @@ export function ProjectsClient({
           },
           media: {
             coverImage: editCoverImage || editProjectImages[0] || "",
-            images: editProjectImages,
+            coverImageShowOnWebsite: editCoverShowOnWebsite,
+            images: editCoverImage ? [editCoverImage] : [],
+            featureImages: editFeatureImages
+              .map((f) => ({
+                title: f.title.trim(),
+                imageUrl: f.imageUrl.trim(),
+                showOnWebsite: f.showOnWebsite !== false,
+              }))
+              .filter((f) => Boolean(f.title || f.imageUrl))
+              .slice(0, 6),
             brochureUrl: editBrochureUrl || "",
             socialMediaUrl: editFormData.socialMediaUrls[0] || "",
             socialMediaUrls: editFormData.socialMediaUrls,
@@ -643,6 +753,12 @@ export function ProjectsClient({
       return;
     }
 
+    const mapCheck = validateGoogleMapsEmbedInput(formData.googleMapsEmbedUrl);
+    if (!mapCheck.valid) {
+      toast.error(mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code");
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const res = await fetch("/api/projects", {
@@ -651,6 +767,21 @@ export function ProjectsClient({
         body: JSON.stringify({
           ...formData,
           carpetArea: formData.carpetArea ? Number(formData.carpetArea) : undefined,
+          pricingMode: isPlotPropertyType(formData.projectType)
+            ? "per_sqft"
+            : formData.pricingMode,
+          price:
+            !isPlotPropertyType(formData.projectType) &&
+            formData.pricingMode === "overall" &&
+            formData.price
+              ? Number(formData.price)
+              : undefined,
+          pricePerUnitArea:
+            (isPlotPropertyType(formData.projectType) ||
+              formData.pricingMode === "per_sqft") &&
+            formData.pricePerUnitArea
+              ? Number(formData.pricePerUnitArea)
+              : undefined,
           location: {
             address: formData.address,
             city: formData.city,
@@ -660,7 +791,16 @@ export function ProjectsClient({
           furnishing: formData.furnishing,
           media: {
             coverImage: uploadedCoverImage || uploadedProjectImages[0] || "",
-            images: uploadedProjectImages,
+            coverImageShowOnWebsite: uploadedCoverShowOnWebsite,
+            images: uploadedCoverImage ? [uploadedCoverImage] : [],
+            featureImages: uploadedFeatureImages
+              .map((f) => ({
+                title: f.title.trim(),
+                imageUrl: f.imageUrl.trim(),
+                showOnWebsite: f.showOnWebsite !== false,
+              }))
+              .filter((f) => Boolean(f.title || f.imageUrl))
+              .slice(0, 6),
             brochureUrl: uploadedBrochureUrl || "",
             socialMediaUrl: formData.socialMediaUrls[0] || "",
             socialMediaUrls: formData.socialMediaUrls,
@@ -677,7 +817,9 @@ export function ProjectsClient({
       toast.success(`Project ${json.data.projectId} created successfully`);
       setIsCreateModalOpen(false);
       setUploadedCoverImage("");
+      setUploadedCoverShowOnWebsite(true);
       setUploadedProjectImages([]);
+      setUploadedFeatureImages([]);
       setUploadedBrochureUrl("");
       setFormData({
         name: "",
@@ -690,6 +832,9 @@ export function ProjectsClient({
         socialMediaUrls: [],
         reraNumber: "",
         carpetArea: "",
+        pricingMode: "overall",
+        price: "",
+        pricePerUnitArea: "",
         furnishing: "Unfurnished",
         amenities: [],
         isPublishedOnWebsite: true,
@@ -1141,6 +1286,31 @@ export function ProjectsClient({
                         <Eye className="size-3.5" />
                         <span>Tree Structure</span>
                       </Link>
+                      {(() => {
+                        const mapEmbedSrc = extractGoogleMapsEmbedSrc(
+                          p.location?.googleMapsEmbedUrl,
+                        );
+                        if (!mapEmbedSrc) return null;
+                        const subtitle = [p.location?.address, p.location?.city]
+                          .filter(Boolean)
+                          .join(", ");
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMapPreviewModal({
+                                title: p.name,
+                                subtitle: subtitle || undefined,
+                                embedUrl: mapEmbedSrc,
+                              })
+                            }
+                            className="p-1 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition cursor-pointer"
+                            title="View Google Map Location"
+                          >
+                            <MapPin className="size-4" />
+                          </button>
+                        );
+                      })()}
                       {p.brochureUrl && (
                         <button
                           type="button"
@@ -1520,7 +1690,13 @@ export function ProjectsClient({
                   </label>
                   <SearchSelect
                     value={formData.projectType}
-                    onChange={(val) => setFormData({ ...formData, projectType: val })}
+                    onChange={(val) =>
+                      setFormData({
+                        ...formData,
+                        projectType: val,
+                        ...(isPlotPropertyType(val) ? { pricingMode: "per_sqft" } : {}),
+                      })
+                    }
                     placeholder="Search / Select Project Type..."
                     options={projectTypeSelectOptions}
                   />
@@ -1612,7 +1788,112 @@ export function ProjectsClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(() => {
+                const plotOnly = isPlotPropertyType(formData.projectType);
+                const effectiveMode =
+                  plotOnly || formData.pricingMode === "per_sqft"
+                    ? "per_sqft"
+                    : "overall";
+                const areaMeta = getPropertyAreaMeta(
+                  formData.projectType,
+                  effectiveMode,
+                );
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Price Valuation Mode
+                      </span>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                        {!plotOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({ ...formData, pricingMode: "overall" })
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                              formData.pricingMode === "overall"
+                                ? "bg-blue-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Overall Value
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({ ...formData, pricingMode: "per_sqft" })
+                          }
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                            effectiveMode === "per_sqft"
+                              ? "bg-blue-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Per Sq. Ft.
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {effectiveMode === "per_sqft" ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Rate per Sq. Ft. (₹ / sq.ft)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 4500"
+                            value={formData.pricePerUnitArea}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                pricePerUnitArea: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Starting Price (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 8500000"
+                            value={formData.price}
+                            onChange={(e) =>
+                              setFormData({ ...formData, price: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {areaMeta.formLabel}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder={areaMeta.placeholder}
+                          value={formData.carpetArea}
+                          onChange={(e) =>
+                            setFormData({ ...formData, carpetArea: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     City *
@@ -1638,19 +1919,6 @@ export function ProjectsClient({
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 1250"
-                    value={formData.carpetArea}
-                    onChange={(e) => setFormData({ ...formData, carpetArea: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
               </div>
 
               <div>
@@ -1666,52 +1934,85 @@ export function ProjectsClient({
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Google Maps Embed Location (Optional)
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    Embed URL or &lt;iframe&gt; code
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
-                  value={formData.googleMapsEmbedUrl}
-                  onChange={(e) =>
-                    setFormData({ ...formData, googleMapsEmbedUrl: e.target.value })
-                  }
-                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-[11px]"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
-                </p>
-                {formData.googleMapsEmbedUrl && (
-                  <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
-                    <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
-                        <span>Map Embed Live Preview</span>
-                      </span>
+              {(() => {
+                const mapValidation = validateGoogleMapsEmbedInput(
+                  formData.googleMapsEmbedUrl,
+                );
+                return (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Google Maps Embed Location (Optional)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {mapValidation.valid && mapValidation.embedUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMapPreviewModal({
+                                title: formData.name || "Project Location",
+                                subtitle: [formData.address, formData.city]
+                                  .filter(Boolean)
+                                  .join(", "),
+                                embedUrl: mapValidation.embedUrl,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                          >
+                            <MapPin className="size-3" />
+                            <span>Show Map</span>
+                          </button>
+                        )}
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Embed URL or &lt;iframe&gt; code
+                        </span>
+                      </div>
                     </div>
-                    <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
-                      <iframe
-                        src={
-                          formData.googleMapsEmbedUrl.includes("<iframe")
-                            ? formData.googleMapsEmbedUrl.match(/src=["'](.*?)["']/)?.[1] || ""
-                            : formData.googleMapsEmbedUrl
-                        }
-                        width="100%"
-                        height="100%"
-                        style={{ border: 0 }}
-                        loading="lazy"
-                        title="Project Location Map Preview"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
+                      value={formData.googleMapsEmbedUrl}
+                      onChange={(e) =>
+                        setFormData({ ...formData, googleMapsEmbedUrl: e.target.value })
+                      }
+                      className={`w-full px-3 py-1.5 text-xs border rounded-lg focus:outline-none focus:ring-2 font-mono text-[11px] ${
+                        !mapValidation.valid
+                          ? "border-red-400 bg-red-50/40 focus:ring-red-500"
+                          : "border-slate-200 focus:ring-blue-500"
+                      }`}
+                    />
+                    {!mapValidation.valid && mapValidation.error ? (
+                      <p className="text-[11px] font-semibold text-red-600 mt-1">
+                        {mapValidation.error}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
+                      </p>
+                    )}
+                    {mapValidation.valid && mapValidation.embedUrl && (
+                      <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
+                        <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
+                            <span>Map Embed Live Preview</span>
+                          </span>
+                        </div>
+                        <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
+                          <iframe
+                            src={mapValidation.embedUrl}
+                            width="100%"
+                            height="100%"
+                            style={{ border: 0 }}
+                            loading="lazy"
+                            title="Project Location Map Preview"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               <SocialMediaLinksInput
                 value={formData.socialMediaUrls}
@@ -1796,16 +2097,22 @@ export function ProjectsClient({
                 )}
               </div>
 
-              {/* Project Images Uploader */}
+              {/* Project Cover Image Uploader (Single Image) */}
               <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Project Photos & Cover Image
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Project Cover Image (1 Image Only)
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    Total Images:{" "}
+                    {(uploadedCoverImage ? 1 : 0) +
+                      uploadedFeatureImages.filter((f) => Boolean(f.imageUrl)).length}
+                  </span>
+                </div>
                 <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-xl p-3 text-center transition bg-slate-50/50">
                   <input
                     type="file"
                     id="project-images-upload"
-                    multiple
                     accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={(e) => handleFileUpload(e.target.files)}
                     className="hidden"
@@ -1817,10 +2124,14 @@ export function ProjectsClient({
                   >
                     <Upload className="size-5 text-slate-400" />
                     <span className="text-xs font-medium text-blue-600 hover:underline">
-                      {isUploadingImage ? "Uploading images..." : "Click to upload project images"}
+                      {isUploadingImage
+                        ? "Uploading cover image..."
+                        : uploadedCoverImage
+                          ? "Click to replace cover image"
+                          : "Click to upload 1 cover image"}
                     </span>
                     <span className="text-[10px] text-slate-400">
-                      All image formats supported (JPG, PNG, WEBP, SVG, GIF, AVIF, HEIC) up to 25MB
+                      JPG, PNG, WEBP, SVG, GIF, AVIF, HEIC up to 25MB
                     </span>
                   </label>
                 </div>
@@ -1828,7 +2139,7 @@ export function ProjectsClient({
                 {imageUploadProgress !== null && (
                   <div className="space-y-1 pt-1">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-blue-700">
-                      <span>Uploading project photos...</span>
+                      <span>Uploading cover image...</span>
                       <span>{imageUploadProgress}%</span>
                     </div>
                     <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
@@ -1840,31 +2151,182 @@ export function ProjectsClient({
                   </div>
                 )}
 
-                {uploadedProjectImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {uploadedProjectImages.map((imgUrl, idx) => (
-                      <div key={idx} className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group">
+                {uploadedCoverImage && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 mt-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+                    <div className="flex items-center gap-3">
+                      <div className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group shrink-0">
                         <img
-                          src={imgUrl}
-                          alt={`Upload ${idx + 1}`}
+                          src={uploadedCoverImage}
+                          alt="Project Cover"
                           className="size-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
-                          }}
                         />
                         <button
                           type="button"
                           onClick={() => {
-                            setUploadedProjectImages((prev) => prev.filter((_, i) => i !== idx));
-                            if (uploadedCoverImage === imgUrl) {
-                              setUploadedCoverImage(uploadedProjectImages.filter((_, i) => i !== idx)[0] || "");
-                            }
+                            setUploadedCoverImage("");
+                            setUploadedProjectImages([]);
                           }}
                           className="absolute inset-0 bg-red-600/75 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
                           ✕
                         </button>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={uploadedCoverShowOnWebsite}
+                          onChange={(e) => setUploadedCoverShowOnWebsite(e.target.checked)}
+                          className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <span>Show on Client Website</span>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewMedia({
+                          title: formData.name || "Project Cover Preview",
+                          projectId: "NEW",
+                          images: [uploadedCoverImage],
+                          currentIndex: 0,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition cursor-pointer"
+                    >
+                      <Eye className="size-3.5" />
+                      Preview
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Project Features (Image + Title, Max 6) */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Project Features (Image + Title)
+                    </label>
+                    <span className="text-[10px] text-slate-400">
+                      Add up to 6 feature images with their title ({uploadedFeatureImages.length} / 6)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uploadedFeatureImages.length >= 6}
+                    onClick={() => {
+                      if (uploadedFeatureImages.length >= 6) return;
+                      setUploadedFeatureImages((prev) => [
+                        ...prev,
+                        { title: "", imageUrl: "", showOnWebsite: true },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                  >
+                    <Plus className="size-3" />
+                    Add Feature
+                  </button>
+                </div>
+
+                {uploadedFeatureImages.length > 0 && (
+                  <div className="space-y-2">
+                    {uploadedFeatureImages.map((feat, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center gap-2.5"
+                      >
+                        {feat.imageUrl ? (
+                          <div className="relative size-12 rounded-lg overflow-hidden border border-slate-200 shrink-0">
+                            <img
+                              src={feat.imageUrl}
+                              alt={feat.title || `Feature ${idx + 1}`}
+                              className="size-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="size-12 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-[10px] text-slate-400 shrink-0">
+                            Img {idx + 1}
+                          </div>
+                        )}
+
+                        <input
+                          type="text"
+                          value={feat.title}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setUploadedFeatureImages((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, title: val } : item,
+                              ),
+                            );
+                          }}
+                          placeholder={`Feature #${idx + 1} title (e.g. Grand Clubhouse)`}
+                          className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <label className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={feat.showOnWebsite !== false}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setUploadedFeatureImages((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, showOnWebsite: checked } : item,
+                                  ),
+                                );
+                              }}
+                              className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Website</span>
+                          </label>
+                          {feat.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewMedia({
+                                  title: feat.title || `Feature #${idx + 1}`,
+                                  projectId: "NEW",
+                                  images: [feat.imageUrl],
+                                  currentIndex: 0,
+                                })
+                              }
+                              className="p-1.5 text-blue-600 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg cursor-pointer"
+                              title="Preview feature image"
+                            >
+                              <Eye className="size-3.5" />
+                            </button>
+                          )}
+                          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer">
+                            {uploadingFeatureIdx === idx ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Upload className="size-3" />
+                            )}
+                            <span>{feat.imageUrl ? "Replace" : "Upload"}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) =>
+                                handleFeatureImageUpload(e.target.files, idx)
+                              }
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUploadedFeatureImages((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                            title="Remove feature"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1948,7 +2410,13 @@ export function ProjectsClient({
                   </label>
                   <SearchSelect
                     value={editFormData.projectType}
-                    onChange={(val) => setEditFormData({ ...editFormData, projectType: val })}
+                    onChange={(val) =>
+                      setEditFormData({
+                        ...editFormData,
+                        projectType: val,
+                        ...(isPlotPropertyType(val) ? { pricingMode: "per_sqft" } : {}),
+                      })
+                    }
                     placeholder="Search / Select Project Type..."
                     options={projectTypeSelectOptions}
                   />
@@ -2040,7 +2508,124 @@ export function ProjectsClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(() => {
+                const plotOnly = isPlotPropertyType(editFormData.projectType);
+                const effectiveMode =
+                  plotOnly || editFormData.pricingMode === "per_sqft"
+                    ? "per_sqft"
+                    : "overall";
+                const areaMeta = getPropertyAreaMeta(
+                  editFormData.projectType,
+                  effectiveMode,
+                );
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Price Valuation Mode
+                      </span>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                        {!plotOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditFormData({
+                                ...editFormData,
+                                pricingMode: "overall",
+                              })
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                              editFormData.pricingMode === "overall"
+                                ? "bg-indigo-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Overall Value
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditFormData({
+                              ...editFormData,
+                              pricingMode: "per_sqft",
+                            })
+                          }
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                            effectiveMode === "per_sqft"
+                              ? "bg-indigo-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Per Sq. Ft.
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {effectiveMode === "per_sqft" ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Rate per Sq. Ft. (₹ / sq.ft)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 4500"
+                            value={editFormData.pricePerUnitArea}
+                            onChange={(e) =>
+                              setEditFormData({
+                                ...editFormData,
+                                pricePerUnitArea: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Starting Price (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 8500000"
+                            value={editFormData.price}
+                            onChange={(e) =>
+                              setEditFormData({
+                                ...editFormData,
+                                price: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          {areaMeta.formLabel}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder={areaMeta.placeholder}
+                          value={editFormData.carpetArea}
+                          onChange={(e) =>
+                            setEditFormData({
+                              ...editFormData,
+                              carpetArea: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     City *
@@ -2064,19 +2649,6 @@ export function ProjectsClient({
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 uppercase"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Carpet Area (Sq. Ft.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 1250"
-                    value={editFormData.carpetArea}
-                    onChange={(e) => setEditFormData({ ...editFormData, carpetArea: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
               </div>
 
               <div>
@@ -2091,52 +2663,85 @@ export function ProjectsClient({
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Google Maps Embed Location (Optional)
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    Embed URL or &lt;iframe&gt; code
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
-                  value={editFormData.googleMapsEmbedUrl}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, googleMapsEmbedUrl: e.target.value })
-                  }
-                  className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
-                </p>
-                {editFormData.googleMapsEmbedUrl && (
-                  <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
-                    <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
-                        <span>Map Embed Live Preview</span>
-                      </span>
+              {(() => {
+                const mapValidation = validateGoogleMapsEmbedInput(
+                  editFormData.googleMapsEmbedUrl,
+                );
+                return (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Google Maps Embed Location (Optional)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {mapValidation.valid && mapValidation.embedUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMapPreviewModal({
+                                title: editFormData.name || "Project Location",
+                                subtitle: [editFormData.address, editFormData.city]
+                                  .filter(Boolean)
+                                  .join(", "),
+                                embedUrl: mapValidation.embedUrl,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                          >
+                            <MapPin className="size-3" />
+                            <span>Show Map</span>
+                          </button>
+                        )}
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Embed URL or &lt;iframe&gt; code
+                        </span>
+                      </div>
                     </div>
-                    <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
-                      <iframe
-                        src={
-                          editFormData.googleMapsEmbedUrl.includes("<iframe")
-                            ? editFormData.googleMapsEmbedUrl.match(/src=["'](.*?)["']/)?.[1] || ""
-                            : editFormData.googleMapsEmbedUrl
-                        }
-                        width="100%"
-                        height="100%"
-                        style={{ border: 0 }}
-                        loading="lazy"
-                        title="Project Location Map Preview"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      placeholder='e.g. https://www.google.com/maps/embed?pb=... or <iframe src="..."></iframe>'
+                      value={editFormData.googleMapsEmbedUrl}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, googleMapsEmbedUrl: e.target.value })
+                      }
+                      className={`w-full px-3 py-1.5 text-xs border rounded-lg focus:outline-none focus:ring-2 font-mono text-[11px] ${
+                        !mapValidation.valid
+                          ? "border-red-400 bg-red-50/40 focus:ring-red-500"
+                          : "border-slate-200 focus:ring-indigo-500"
+                      }`}
+                    />
+                    {!mapValidation.valid && mapValidation.error ? (
+                      <p className="text-[11px] font-semibold text-red-600 mt-1">
+                        {mapValidation.error}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        In Google Maps: search location &rarr; click <strong>Share</strong> &rarr; <strong>Embed a map</strong> &rarr; copy &amp; paste code here. If left blank, the portal automatically generates a pin from your address &amp; city.
+                      </p>
+                    )}
+                    {mapValidation.valid && mapValidation.embedUrl && (
+                      <div className="mt-2 rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-1.5">
+                        <div className="text-[10px] font-semibold text-slate-600 px-1.5 py-0.5 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
+                            <span>Map Embed Live Preview</span>
+                          </span>
+                        </div>
+                        <div className="w-full h-36 rounded border border-slate-200 overflow-hidden bg-slate-100 mt-1">
+                          <iframe
+                            src={mapValidation.embedUrl}
+                            width="100%"
+                            height="100%"
+                            style={{ border: 0 }}
+                            loading="lazy"
+                            title="Project Location Map Preview"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               <SocialMediaLinksInput
                 value={editFormData.socialMediaUrls}
@@ -2221,16 +2826,22 @@ export function ProjectsClient({
                 )}
               </div>
 
-              {/* Edit Project Images Uploader */}
+              {/* Edit Project Cover Image Uploader (Single Image) */}
               <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Update Photos & Cover Image
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Update Cover Image (1 Image Only)
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    Total Images:{" "}
+                    {(editCoverImage ? 1 : 0) +
+                      editFeatureImages.filter((f) => Boolean(f.imageUrl)).length}
+                  </span>
+                </div>
                 <div className="border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-xl p-3 text-center transition bg-slate-50/50">
                   <input
                     type="file"
                     id="edit-project-images-upload"
-                    multiple
                     accept="image/*,.jpg,.jpeg,.png,.webp,.svg,.gif,.avif,.bmp,.tiff,.heic"
                     onChange={(e) => handleEditFileUpload(e.target.files)}
                     className="hidden"
@@ -2242,10 +2853,14 @@ export function ProjectsClient({
                   >
                     <Upload className="size-5 text-slate-400" />
                     <span className="text-xs font-medium text-indigo-600 hover:underline">
-                      {isUploadingEditImage ? "Uploading photos..." : "Click to upload/add project photos"}
+                      {isUploadingEditImage
+                        ? "Uploading cover image..."
+                        : editCoverImage
+                          ? "Click to replace cover image"
+                          : "Click to upload 1 cover image"}
                     </span>
                     <span className="text-[10px] text-slate-400">
-                      All formats supported (JPG, PNG, WEBP, SVG, GIF, AVIF, HEIC)
+                      JPG, PNG, WEBP, SVG, GIF, AVIF, HEIC
                     </span>
                   </label>
                 </div>
@@ -2253,7 +2868,7 @@ export function ProjectsClient({
                 {editImageUploadProgress !== null && (
                   <div className="space-y-1 pt-1">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-700">
-                      <span>Uploading project photos...</span>
+                      <span>Uploading cover image...</span>
                       <span>{editImageUploadProgress}%</span>
                     </div>
                     <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
@@ -2265,31 +2880,182 @@ export function ProjectsClient({
                   </div>
                 )}
 
-                {editProjectImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {editProjectImages.map((imgUrl, idx) => (
-                      <div key={idx} className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group">
+                {editCoverImage && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 mt-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+                    <div className="flex items-center gap-3">
+                      <div className="relative size-14 rounded-lg overflow-hidden border border-slate-200 group shrink-0">
                         <img
-                          src={imgUrl}
-                          alt={`Project ${idx + 1}`}
+                          src={editCoverImage}
+                          alt="Project Cover"
                           className="size-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='1.5'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E";
-                          }}
                         />
                         <button
                           type="button"
                           onClick={() => {
-                            setEditProjectImages((prev) => prev.filter((_, i) => i !== idx));
-                            if (editCoverImage === imgUrl) {
-                              setEditCoverImage(editProjectImages.filter((_, i) => i !== idx)[0] || "");
-                            }
+                            setEditCoverImage("");
+                            setEditProjectImages([]);
                           }}
                           className="absolute inset-0 bg-red-600/75 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
                           ✕
                         </button>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={editCoverShowOnWebsite}
+                          onChange={(e) => setEditCoverShowOnWebsite(e.target.checked)}
+                          className="size-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        />
+                        <span>Show on Client Website</span>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewMedia({
+                          title: editFormData.name || "Project Cover Preview",
+                          projectId: "EDIT",
+                          images: [editCoverImage],
+                          currentIndex: 0,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition cursor-pointer"
+                    >
+                      <Eye className="size-3.5" />
+                      Preview
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Edit Project Features (Image + Title, Max 6) */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Project Features (Image + Title)
+                    </label>
+                    <span className="text-[10px] text-slate-400">
+                      Add up to 6 feature images with their title ({editFeatureImages.length} / 6)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={editFeatureImages.length >= 6}
+                    onClick={() => {
+                      if (editFeatureImages.length >= 6) return;
+                      setEditFeatureImages((prev) => [
+                        ...prev,
+                        { title: "", imageUrl: "", showOnWebsite: true },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                  >
+                    <Plus className="size-3" />
+                    Add Feature
+                  </button>
+                </div>
+
+                {editFeatureImages.length > 0 && (
+                  <div className="space-y-2">
+                    {editFeatureImages.map((feat, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center gap-2.5"
+                      >
+                        {feat.imageUrl ? (
+                          <div className="relative size-12 rounded-lg overflow-hidden border border-slate-200 shrink-0">
+                            <img
+                              src={feat.imageUrl}
+                              alt={feat.title || `Feature ${idx + 1}`}
+                              className="size-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="size-12 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-[10px] text-slate-400 shrink-0">
+                            Img {idx + 1}
+                          </div>
+                        )}
+
+                        <input
+                          type="text"
+                          value={feat.title}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditFeatureImages((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, title: val } : item,
+                              ),
+                            );
+                          }}
+                          placeholder={`Feature #${idx + 1} title (e.g. Grand Clubhouse)`}
+                          className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <label className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={feat.showOnWebsite !== false}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setEditFeatureImages((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, showOnWebsite: checked } : item,
+                                  ),
+                                );
+                              }}
+                              className="size-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                            />
+                            <span>Website</span>
+                          </label>
+                          {feat.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewMedia({
+                                  title: feat.title || `Feature #${idx + 1}`,
+                                  projectId: "EDIT",
+                                  images: [feat.imageUrl],
+                                  currentIndex: 0,
+                                })
+                              }
+                              className="p-1.5 text-indigo-600 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg cursor-pointer"
+                              title="Preview feature image"
+                            >
+                              <Eye className="size-3.5" />
+                            </button>
+                          )}
+                          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer">
+                            {uploadingEditFeatureIdx === idx ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Upload className="size-3" />
+                            )}
+                            <span>{feat.imageUrl ? "Replace" : "Upload"}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) =>
+                                handleEditFeatureImageUpload(e.target.files, idx)
+                              }
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditFeatureImages((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                            title="Remove feature"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2531,7 +3297,7 @@ export function ProjectsClient({
       {/* Project Image Lightbox / Modal */}
       {previewMedia && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in"
           onClick={() => setPreviewMedia(null)}
         >
           <div
@@ -2650,6 +3416,16 @@ export function ProjectsClient({
           onClose={() => setBrochurePreviewModal(null)}
           title={brochurePreviewModal.title}
           brochureUrl={brochurePreviewModal.url}
+        />
+      )}
+
+      {mapPreviewModal && (
+        <MapPreviewModal
+          isOpen={Boolean(mapPreviewModal)}
+          onClose={() => setMapPreviewModal(null)}
+          title={mapPreviewModal.title}
+          subtitle={mapPreviewModal.subtitle}
+          embedUrl={mapPreviewModal.embedUrl}
         />
       )}
 

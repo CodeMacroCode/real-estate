@@ -8,6 +8,7 @@ import { ProjectUnit } from "@/models/ProjectUnit";
 import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { recordAuditEvent } from "@/services/auditService";
 import { getProjectStructureTree, recalculateProjectCounters } from "@/services/projectService";
+import { validateGoogleMapsEmbedInput } from "@/lib/propertyFormHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -65,12 +66,20 @@ export async function GET(
       query.adminId = new mongoose.Types.ObjectId(authContext.user._id);
     }
 
-    const project = await Project.findOne(query);
+    const project = await Project.findOne(query).lean();
     if (!project) {
       return errorResponse("Project not found or unauthorized", 404);
     }
 
-    return jsonResponse(project);
+    return jsonResponse({
+      ...project,
+      media: {
+        ...(project.media || {}),
+        featureImages: Array.isArray(project.media?.featureImages)
+          ? project.media.featureImages
+          : [],
+      },
+    });
   } catch (error: any) {
     console.error("GET /api/projects/[id] error:", error);
     return errorResponse(error.message || "Failed to retrieve project", 500);
@@ -107,7 +116,7 @@ export async function PATCH(
       query.adminId = new mongoose.Types.ObjectId(authContext.user._id);
     }
 
-    const project = await Project.findOne(query);
+    const project = await Project.findOne(query).lean();
     if (!project) {
       return errorResponse("Project not found or unauthorized", 404);
     }
@@ -121,34 +130,67 @@ export async function PATCH(
     if (body.constructionStatus) updateFields.constructionStatus = body.constructionStatus;
     if (body.reraNumber !== undefined) updateFields.reraNumber = body.reraNumber;
     if (body.carpetArea !== undefined) updateFields.carpetArea = body.carpetArea ? Number(body.carpetArea) : undefined;
+    if (body.pricingMode !== undefined) {
+      updateFields.pricingMode = body.pricingMode === "per_sqft" ? "per_sqft" : "overall";
+    }
+    if (body.price !== undefined) {
+      updateFields.price = body.price ? Number(body.price) : undefined;
+    }
+    if (body.pricePerUnitArea !== undefined) {
+      updateFields.pricePerUnitArea = body.pricePerUnitArea
+        ? Number(body.pricePerUnitArea)
+        : undefined;
+    }
     if (body.amenities) updateFields.amenities = body.amenities;
     if (body.description !== undefined) updateFields.description = body.description;
     if (body.isPublishedOnWebsite !== undefined) updateFields.isPublishedOnWebsite = body.isPublishedOnWebsite;
     if (body.featuredOnWebsite !== undefined) updateFields.featuredOnWebsite = body.featuredOnWebsite;
     if (body.location) {
-      let cleanEmbedUrl =
+      const embedInput =
         body.location.googleMapsEmbedUrl !== undefined
-          ? body.location.googleMapsEmbedUrl?.trim()
+          ? body.location.googleMapsEmbedUrl
           : project.location?.googleMapsEmbedUrl;
-      if (cleanEmbedUrl && cleanEmbedUrl.includes("<iframe")) {
-        const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
-        if (match && match[1]) {
-          cleanEmbedUrl = match[1];
-        }
+      const mapCheck = validateGoogleMapsEmbedInput(embedInput);
+      if (!mapCheck.valid) {
+        return errorResponse(
+          mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code",
+          400,
+        );
       }
+      const cleanEmbedUrl = mapCheck.embedUrl;
       updateFields.location = {
         ...project.location,
         ...body.location,
         googleMapsEmbedUrl: cleanEmbedUrl || "",
       };
     }
-    if (body.media) updateFields.media = { ...project.media, ...body.media };
+    if (body.media) {
+      const normalizedFeatureImages = Array.isArray(body.media.featureImages)
+        ? body.media.featureImages
+            .map((f: any) => ({
+              title: String(f?.title || "").trim(),
+              imageUrl: String(f?.imageUrl || "").trim(),
+              showOnWebsite: f?.showOnWebsite !== false,
+            }))
+            .filter((f: any) => Boolean(f.title || f.imageUrl))
+            .slice(0, 6)
+        : project.media?.featureImages || [];
+      updateFields.media = {
+        ...(project.media || {}),
+        ...body.media,
+        coverImageShowOnWebsite:
+          body.media.coverImageShowOnWebsite !== undefined
+            ? body.media.coverImageShowOnWebsite !== false
+            : project.media?.coverImageShowOnWebsite !== false,
+        featureImages: normalizedFeatureImages,
+      };
+    }
 
     const updated = await Project.findByIdAndUpdate(
       id,
       { $set: updateFields },
-      { new: true }
-    );
+      { new: true, strict: false }
+    ).lean();
 
     await recordAuditEvent({
       actor: {

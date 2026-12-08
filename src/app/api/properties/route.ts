@@ -10,7 +10,10 @@ import { jsonResponse, errorResponse } from "@/lib/apiResponse";
 import { softDeleteConflictResponse } from "@/lib/softDelete";
 import { recordAuditEvent } from "@/services/auditService";
 import { getSsrProperties, calculateInvestmentRoi, shouldAutoUnpublishStatus } from "@/services/propertyService";
-import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
+import {
+  shouldHideResidentialSpecsSection,
+  validateGoogleMapsEmbedInput,
+} from "@/lib/propertyFormHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -206,13 +209,14 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    let cleanEmbedUrl = location.googleMapsEmbedUrl?.trim() || "";
-    if (cleanEmbedUrl.includes("<iframe")) {
-      const match = cleanEmbedUrl.match(/src=["'](.*?)["']/);
-      if (match && match[1]) {
-        cleanEmbedUrl = match[1].trim();
-      }
+    const mapCheck = validateGoogleMapsEmbedInput(location.googleMapsEmbedUrl);
+    if (!mapCheck.valid) {
+      return errorResponse(
+        mapCheck.error || "Invalid Google Maps Embed URL or <iframe> code",
+        400,
+      );
     }
+    const cleanEmbedUrl = mapCheck.embedUrl;
 
     const newProperty = await Property.create({
       adminId: targetAdminId,

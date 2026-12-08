@@ -24,6 +24,8 @@ import {
   Plus,
   Trash2,
   Eye,
+  Quote,
+  SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -43,6 +45,77 @@ interface WebmasterModalProps {
   onSaved?: () => void;
 }
 
+const MAX_TESTIMONIALS = 10;
+
+const DEFAULT_PRELOADED_TESTIMONIALS = [
+  {
+    name: "Rajesh Deshmukh",
+    designation: "Managing Director",
+    company: "Deshmukh Ventures",
+    description:
+      "From site shortlisting to RERA title verification and final registration, the entire acquisition was transparent and seamless. Our family moved into our dream residence ahead of schedule.",
+    details: "4 BHK Sky Residence • Wardha Road • Possession in 21 Days",
+    videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    imageUrl: "",
+    cardStyle: "video" as const,
+  },
+  {
+    name: "Sneha Kulkarni",
+    designation: "Founder",
+    company: "Kulkarni Design Studio",
+    description:
+      "As a first-time commercial buyer, I appreciated how clearly every carpet area figure, payment milestone, and legal document was explained. Truly trustworthy real estate advisory.",
+    details: "Commercial Studio Office • Dharampeth • Verified RERA Title",
+    videoUrl: "",
+    imageUrl: "",
+    cardStyle: "dark_quote" as const,
+  },
+  {
+    name: "Vikramaditya Joshi",
+    designation: "Co-Founder",
+    company: "Inceptify Tech",
+    description:
+      "Their curated walkthroughs and honest developer comparisons saved us weeks of effort. We secured a high-appreciation corner plot with zero hidden charges.",
+    details: "Corner Villa Plot • Besa • 100% Clear Documentation",
+    videoUrl: "https://www.instagram.com/reel/C0x00000000/",
+    imageUrl: "",
+    cardStyle: "split_accent" as const,
+  },
+];
+
+const MAX_HERO_TEXT_CHARS = 30;
+
+function clampToMaxChars(text: string, maxChars: number): string {
+  if (!text) return "";
+  return text.length > maxChars ? text.slice(0, maxChars) : text;
+}
+
+function withPreloadedTestimonials(settings: any) {
+  const base = settings || {};
+  const existing = Array.isArray(base.testimonials) ? base.testimonials : [];
+  const existingHero = base.hero || {};
+  const heroWithDefaults = {
+    ...existingHero,
+    eyebrowText: existingHero.eyebrowText?.trim()
+      ? existingHero.eyebrowText
+      : "Your Search For Home",
+    headline: existingHero.headline?.trim()
+      ? existingHero.headline
+      : "Your Search For Home Ends Here",
+  };
+  if (existing.length > 0) {
+    return {
+      ...base,
+      hero: heroWithDefaults,
+    };
+  }
+  return {
+    ...base,
+    hero: heroWithDefaults,
+    testimonials: DEFAULT_PRELOADED_TESTIMONIALS.map((item) => ({ ...item })),
+  };
+}
+
 export function WebmasterModal({
   isOpen,
   onClose,
@@ -52,20 +125,24 @@ export function WebmasterModal({
   onSaved,
 }: WebmasterModalProps) {
   const [activeTab, setActiveTab] = useState<
+    | "templates"
+    | "navbar"
     | "branding"
     | "hero"
     | "about"
+    | "testimonials"
     | "theme"
     | "contact"
     | "social"
     | "regulatory"
     | "footer"
     | "news"
-    | "templates"
     | "seo"
-  >("branding");
+  >("templates");
 
-  const [formData, setFormData] = useState<any>(initialSettings || {});
+  const [formData, setFormData] = useState<any>(() =>
+    withPreloadedTestimonials(initialSettings),
+  );
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -75,6 +152,7 @@ export function WebmasterModal({
   const [uploadingAboutBanner, setUploadingAboutBanner] = useState(false);
   const [uploadingOgImage, setUploadingOgImage] = useState(false);
   const [uploadingFavicon, setUploadingFavicon] = useState(false);
+  const [uploadingTestimonialIdx, setUploadingTestimonialIdx] = useState<number | null>(null);
   const [geocoding, setGeocoding] = useState(false);
   const [geoResults, setGeoResults] = useState<any[]>([]);
   const [geoError, setGeoError] = useState("");
@@ -134,7 +212,7 @@ export function WebmasterModal({
 
   // Sync formData whenever initialSettings changes or modal opens
   useEffect(() => {
-    setFormData(initialSettings || {});
+    setFormData(withPreloadedTestimonials(initialSettings));
   }, [initialSettings]);
 
   if (!isOpen) return null;
@@ -250,6 +328,48 @@ export function WebmasterModal({
     }
   };
 
+  const handleTestimonialImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    idx: number,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setErrorMsg("");
+    setUploadingTestimonialIdx(idx);
+    try {
+      const data = new FormData();
+      data.append("file", file);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: data,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to upload image file to server");
+      }
+      const fileUrl = json.data?.fileUrl || json.fileUrl;
+      if (!fileUrl) {
+        throw new Error("Server did not return a valid file URL");
+      }
+
+      setFormData((prev: any) => {
+        const next = [...(Array.isArray(prev.testimonials) ? prev.testimonials : [])];
+        next[idx] = { ...(next[idx] || {}), imageUrl: fileUrl };
+        return { ...prev, testimonials: next };
+      });
+      toast.success("Testimonial photo uploaded");
+    } catch (err: any) {
+      const msg = err.message || "Failed to upload testimonial photo";
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      e.target.value = "";
+      setUploadingTestimonialIdx(null);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setErrorMsg("");
@@ -359,16 +479,18 @@ export function WebmasterModal({
         {/* Tab Row (wraps cleanly without horizontal scrollbar clipping) */}
         <div className="flex flex-wrap items-center gap-1.5 px-6 py-2.5 border-b border-slate-200 bg-white shrink-0 text-xs font-medium">
           {[
+            { id: "templates", label: "Template Design", Icon: Layout },
+            { id: "navbar", label: "Navbar Control", Icon: SlidersHorizontal },
             { id: "branding", label: "Logo & Brand", Icon: Building },
             { id: "hero", label: "Hero & Banners", Icon: Layout },
             { id: "about", label: "About Us", Icon: FileText },
+            { id: "testimonials", label: "Testimonials", Icon: Quote },
             { id: "theme", label: "Theme Colors", Icon: Palette },
             { id: "contact", label: "Contact & Map", Icon: Phone },
             { id: "social", label: "Social Platforms", Icon: Globe },
             { id: "regulatory", label: "RERA Badge", Icon: ShieldCheck },
             { id: "footer", label: "Footer Section", Icon: Layout },
             { id: "news", label: "News (60s)", Icon: Newspaper },
-            { id: "templates", label: "Template Design", Icon: Layout },
             { id: "seo", label: "SEO & Metadata", Icon: Search },
           ].map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
@@ -403,6 +525,198 @@ export function WebmasterModal({
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-xs flex items-center gap-2">
               <CheckCircle2 className="size-4 shrink-0" />
               <span>Settings saved successfully! Refreshing live portal...</span>
+            </div>
+          )}
+
+          {/* Navbar Control Tab */}
+          {activeTab === "navbar" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Website Navbar Section Control
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Check only the navigation sections you want visible on your client-side website header.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        navbarVisibility: {
+                          home: true,
+                          buy: true,
+                          rent: true,
+                          properties: true,
+                          projects: true,
+                          about: true,
+                          testimonials: true,
+                          contact: true,
+                        },
+                      }))
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        navbarVisibility: {
+                          home: true,
+                          buy: false,
+                          rent: false,
+                          properties: false,
+                          projects: false,
+                          about: false,
+                          testimonials: false,
+                          contact: false,
+                        },
+                      }))
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition cursor-pointer"
+                  >
+                    Only Home
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    key: "home",
+                    label: "Home",
+                    desc: "Main agency portal landing page",
+                  },
+                  {
+                    key: "buy",
+                    label: "Buy (Dropdown)",
+                    desc: "For Sale, New Projects & Commercial Buy links",
+                  },
+                  {
+                    key: "rent",
+                    label: "Rent (Dropdown)",
+                    desc: "Rental Homes, Villas & Commercial Lease links",
+                  },
+                  {
+                    key: "properties",
+                    label: "Properties",
+                    desc: "Full curated property listings directory",
+                  },
+                  {
+                    key: "projects",
+                    label: "Projects",
+                    desc: "New launches & township developments",
+                  },
+                  {
+                    key: "about",
+                    label: "About Us",
+                    desc: "Agency story, mission, vision & credentials",
+                  },
+                  {
+                    key: "testimonials",
+                    label: "Testimonials",
+                    desc: "Client reviews, YouTube & Instagram success stories",
+                  },
+                  {
+                    key: "contact",
+                    label: "Contact",
+                    desc: "Office details, inquiry form & contact page",
+                  },
+                ].map((item) => {
+                  const navState = formData.navbarVisibility || {};
+                  const checked = navState[item.key] !== false;
+                  return (
+                    <label
+                      key={item.key}
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border transition cursor-pointer ${
+                        checked
+                          ? "border-blue-300 bg-blue-50/50"
+                          : "border-slate-200 bg-slate-50/60 opacity-75 hover:opacity-100"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const isChecked = e.target.checked;
+                          setFormData((prev: any) => ({
+                            ...prev,
+                            navbarVisibility: {
+                              home: true,
+                              buy: true,
+                              rent: true,
+                              properties: true,
+                              projects: true,
+                              about: true,
+                              testimonials: true,
+                              contact: true,
+                              ...(prev.navbarVisibility || {}),
+                              [item.key]: isChecked,
+                            },
+                          }));
+                        }}
+                        className="mt-0.5 size-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900">
+                          {item.label}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {item.desc}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* Live Navbar Preview Strip */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Live Navbar Preview
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-800">
+                  {[
+                    { key: "home", label: "Home" },
+                    { key: "buy", label: "Buy ▾" },
+                    { key: "rent", label: "Rent ▾" },
+                    { key: "properties", label: "Properties" },
+                    { key: "projects", label: "Projects" },
+                    { key: "about", label: "About Us" },
+                    { key: "testimonials", label: "Testimonials" },
+                    { key: "contact", label: "Contact" },
+                  ]
+                    .filter((n) => (formData.navbarVisibility || {})[n.key] !== false)
+                    .map((n) => (
+                      <span
+                        key={n.key}
+                        className="px-2 py-0.5 rounded bg-slate-100 text-slate-800"
+                      >
+                        {n.label}
+                      </span>
+                    ))}
+                  {[
+                    "home",
+                    "buy",
+                    "rent",
+                    "properties",
+                    "projects",
+                    "about",
+                    "testimonials",
+                    "contact",
+                  ].every((k) => (formData.navbarVisibility || {})[k] === false) && (
+                    <span className="text-slate-400 italic">
+                      No navbar links selected
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -503,40 +817,94 @@ export function WebmasterModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Eyebrow Text (Small Uppercase Label)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Eyebrow Text (Small Uppercase Label)
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.eyebrowText || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.eyebrowText || "").length} / {MAX_HERO_TEXT_CHARS} chars
+                  </span>
+                </div>
                 <input
                   type="text"
-                  value={formData.hero?.eyebrowText || ""}
-                  onChange={(e) => handleChange("hero", "eyebrowText", e.target.value)}
-                  placeholder="e.g. OFFICIAL REAL ESTATE GAZETTE • NAGPUR CENTRAL"
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.eyebrowText || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "eyebrowText",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Your Search For Home"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Hero Big Headline
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Hero Big Headline
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.headline || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.headline || "").length} / {MAX_HERO_TEXT_CHARS} chars
+                  </span>
+                </div>
                 <input
                   type="text"
-                  value={formData.hero?.headline || ""}
-                  onChange={(e) => handleChange("hero", "headline", e.target.value)}
-                  placeholder="e.g. Find a home with the paperwork already in order."
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.headline || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "headline",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Your Search For Home Ends Here"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Hero Description / Subheading
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Hero Description / Subheading
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      (formData.hero?.subheadline || "").length >= MAX_HERO_TEXT_CHARS
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {(formData.hero?.subheadline || "").length} / {MAX_HERO_TEXT_CHARS} chars (Center Aligned)
+                  </span>
+                </div>
                 <textarea
                   rows={3}
-                  value={formData.hero?.subheadline || ""}
-                  onChange={(e) => handleChange("hero", "subheadline", e.target.value)}
-                  placeholder="Direct buyer exchange featuring RERA-sanctioned apartments, clear-title layouts..."
+                  maxLength={MAX_HERO_TEXT_CHARS}
+                  value={clampToMaxChars(formData.hero?.subheadline || "", MAX_HERO_TEXT_CHARS)}
+                  onChange={(e) =>
+                    handleChange(
+                      "hero",
+                      "subheadline",
+                      clampToMaxChars(e.target.value, MAX_HERO_TEXT_CHARS),
+                    )
+                  }
+                  placeholder="Direct buyer exchange..."
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -2095,7 +2463,351 @@ export function WebmasterModal({
             </div>
           )}
 
-          {/* 10. Home Template Design Tab */}
+          {/* 10. Testimonials Tab */}
+          {activeTab === "testimonials" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Client Testimonials &amp; Success Stories
+                    </h3>
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                      {(Array.isArray(formData.testimonials)
+                        ? formData.testimonials.length
+                        : 0)} / {MAX_TESTIMONIALS}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Add up to {MAX_TESTIMONIALS} client reviews with YouTube or Instagram links, description, name, designation, company, and property details. Preloaded examples can be edited or replaced anytime.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/portal-testimonials?${
+                      agencySlug
+                        ? `agency=${encodeURIComponent(agencySlug)}`
+                        : `adminId=${encodeURIComponent(adminId)}`
+                    }`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    Preview Page
+                  </a>
+                  <button
+                    type="button"
+                    disabled={
+                      Array.isArray(formData.testimonials) &&
+                      formData.testimonials.length >= MAX_TESTIMONIALS
+                    }
+                    onClick={() => {
+                      const current = Array.isArray(formData.testimonials)
+                        ? formData.testimonials
+                        : [];
+                      if (current.length >= MAX_TESTIMONIALS) return;
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        testimonials: [
+                          ...current,
+                          {
+                            name: "",
+                            designation: "",
+                            company: "",
+                            description: "",
+                            details: "",
+                            videoUrl: "",
+                            imageUrl: "",
+                            cardStyle: "auto",
+                          },
+                        ],
+                      }));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    Add Testimonial
+                  </button>
+                </div>
+              </div>
+
+              {(!Array.isArray(formData.testimonials) ||
+                formData.testimonials.length === 0) && (
+                <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-500 space-y-3">
+                  <p>
+                    No testimonials added yet. Click &ldquo;Add Testimonial&rdquo; or load preloaded sample stories to edit.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        testimonials: DEFAULT_PRELOADED_TESTIMONIALS.map(
+                          (item) => ({ ...item }),
+                        ),
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition cursor-pointer"
+                  >
+                    Load Preloaded Samples
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                {(Array.isArray(formData.testimonials)
+                  ? formData.testimonials
+                  : []
+                ).map(
+                  (
+                    item: {
+                      name?: string;
+                      designation?: string;
+                      company?: string;
+                      description?: string;
+                      details?: string;
+                      videoUrl?: string;
+                      imageUrl?: string;
+                      cardStyle?: "auto" | "video" | "dark_quote" | "split_accent";
+                    },
+                    idx: number,
+                  ) => (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Testimonial #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (formData.testimonials || []).filter(
+                              (_: any, i: number) => i !== idx,
+                            );
+                            setFormData((prev: any) => ({
+                              ...prev,
+                              testimonials: next,
+                            }));
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Client Name *
+                          </label>
+                          <input
+                            type="text"
+                            value={item.name || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="e.g. Alex Turner"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Designation
+                          </label>
+                          <input
+                            type="text"
+                            value={item.designation || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                designation: e.target.value,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="e.g. Co-Founder / Managing Director"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Company
+                          </label>
+                          <input
+                            type="text"
+                            value={item.company || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                company: e.target.value,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="e.g. InnovateHub"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            YouTube or Instagram Link (Video / Reel / Post)
+                          </label>
+                          <input
+                            type="url"
+                            value={item.videoUrl || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                videoUrl: e.target.value,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="https://www.youtube.com/watch?v=... or https://www.instagram.com/reel/..."
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Card Style
+                          </label>
+                          <select
+                            value={item.cardStyle || "auto"}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                cardStyle: e.target.value as any,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="auto">Auto (Varied Showcase)</option>
+                            <option value="video">Video / Media Spotlight</option>
+                            <option value="dark_quote">Dark Editorial Quote</option>
+                            <option value="split_accent">Split Photo &amp; Accent</option>
+                          </select>
+                        </div>
+
+                        <div className="md:col-span-3">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Testimonial Description / Quote *
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={item.description || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                description: e.target.value,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="Share the client's experience, story, and feedback..."
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Additional Details (Property / Project / City / Highlight)
+                          </label>
+                          <input
+                            type="text"
+                            value={item.details || ""}
+                            onChange={(e) => {
+                              const next = [...(formData.testimonials || [])];
+                              next[idx] = {
+                                ...next[idx],
+                                details: e.target.value,
+                              };
+                              setFormData((prev: any) => ({
+                                ...prev,
+                                testimonials: next,
+                              }));
+                            }}
+                            placeholder="e.g. Acquired 4BHK Sky Residence • Wardha Road • Handover in 21 Days"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Client Photo / Cover Image (Optional)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={item.imageUrl || ""}
+                              onChange={(e) => {
+                                const next = [...(formData.testimonials || [])];
+                                next[idx] = {
+                                  ...next[idx],
+                                  imageUrl: e.target.value,
+                                };
+                                setFormData((prev: any) => ({
+                                  ...prev,
+                                  testimonials: next,
+                                }));
+                              }}
+                              placeholder="Image URL or upload"
+                              className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500"
+                            />
+                            <label className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer">
+                              {uploadingTestimonialIdx === idx ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="size-3.5" />
+                              )}
+                              <span>Upload</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => handleTestimonialImageUpload(e, idx)}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 11. Home Template Design Tab */}
           {activeTab === "templates" && (
             <div className="space-y-4">
               <div>

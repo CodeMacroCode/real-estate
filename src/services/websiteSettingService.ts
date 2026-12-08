@@ -98,6 +98,17 @@ export async function getWebsiteSettingsByAdminId(adminId: string) {
       highlights: [],
     },
     newsItems: [],
+    testimonials: [],
+    navbarVisibility: {
+      home: true,
+      buy: true,
+      rent: true,
+      properties: true,
+      projects: true,
+      about: true,
+      testimonials: true,
+      contact: true,
+    },
     homeTemplate: "default",
   };
 
@@ -110,10 +121,15 @@ export async function upsertWebsiteSettings(
 ) {
   await connectToDatabase();
   const existingHero = (payload.hero || {}) as Partial<IWebsiteSettingDocument["hero"]>;
+  const clampChars = (val: unknown, max = 30) => {
+    const str = String(val ?? "");
+    return str.length > max ? str.slice(0, max) : str;
+  };
+
   const normalizedHero = {
-    eyebrowText: existingHero.eyebrowText ?? "",
-    headline: existingHero.headline ?? "",
-    subheadline: existingHero.subheadline ?? "",
+    eyebrowText: clampChars(existingHero.eyebrowText, 30),
+    headline: clampChars(existingHero.headline, 30),
+    subheadline: clampChars(existingHero.subheadline, 30),
     bannerType: existingHero.bannerType || "default_svg",
     customBannerUrl: existingHero.customBannerUrl ?? "",
     coverImageUrl: existingHero.coverImageUrl ?? "",
@@ -166,6 +182,42 @@ export async function upsertWebsiteSettings(
         .slice(0, 5)
     : [];
 
+  const validCardStyles = new Set(["auto", "video", "dark_quote", "split_accent"]);
+  const normalizedTestimonials = Array.isArray(payload.testimonials)
+    ? payload.testimonials
+        .map((item) => ({
+          name: String(item?.name || "").trim(),
+          designation: String(item?.designation || "").trim(),
+          company: String(item?.company || "").trim(),
+          description: String(item?.description || "").trim(),
+          details: String(item?.details || "").trim(),
+          videoUrl: String(item?.videoUrl || "").trim(),
+          imageUrl: String(item?.imageUrl || "").trim(),
+          cardStyle: validCardStyles.has(String(item?.cardStyle || ""))
+            ? (item?.cardStyle as "auto" | "video" | "dark_quote" | "split_accent")
+            : ("auto" as const),
+        }))
+        .filter((item) =>
+          Boolean(item.name || item.description || item.videoUrl),
+        )
+        .slice(0, 10)
+    : [];
+
+  const existingNav = (payload.navbarVisibility || {}) as Record<
+    string,
+    unknown
+  >;
+  const normalizedNavbarVisibility = {
+    home: existingNav.home !== false,
+    buy: existingNav.buy !== false,
+    rent: existingNav.rent !== false,
+    properties: existingNav.properties !== false,
+    projects: existingNav.projects !== false,
+    about: existingNav.about !== false,
+    testimonials: existingNav.testimonials !== false,
+    contact: existingNav.contact !== false,
+  };
+
   const normalizedHomeTemplate =
     payload.homeTemplate === "template1" ? "template1" : "default";
 
@@ -182,6 +234,8 @@ export async function upsertWebsiteSettings(
         footer: payload.footer,
         aboutUs: normalizedAboutUs,
         newsItems: normalizedNewsItems,
+        testimonials: normalizedTestimonials,
+        navbarVisibility: normalizedNavbarVisibility,
         homeTemplate: normalizedHomeTemplate,
       },
     },

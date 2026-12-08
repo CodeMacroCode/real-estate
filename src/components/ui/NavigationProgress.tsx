@@ -3,11 +3,24 @@
 import React, { useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { PageLoader } from './PageLoader';
+import { isPlatformHost } from '@/lib/domains/normalize';
+
+function isClientWebsiteRoute(pathname: string | null): boolean {
+  if (typeof window !== 'undefined' && !isPlatformHost(window.location.hostname)) {
+    return true;
+  }
+  if (!pathname) return false;
+  return (
+    pathname.startsWith('/portal-') ||
+    pathname.startsWith('/forms')
+  );
+}
 
 export function NavigationProgress() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isNavigating, setIsNavigating] = useState(false);
+  const disableLoader = isClientWebsiteRoute(pathname);
 
   // Turn off loading overlay as soon as route or search query finishes updating
   useEffect(() => {
@@ -25,6 +38,11 @@ export function NavigationProgress() {
   }, [isNavigating]);
 
   useEffect(() => {
+    if (disableLoader) {
+      setIsNavigating(false);
+      return;
+    }
+
     // 1. Intercept internal anchor link clicks (relative paths and same-origin full URLs)
     const handleDocumentClick = (e: MouseEvent) => {
       if (
@@ -107,9 +125,9 @@ export function NavigationProgress() {
       window.removeEventListener('app:navigation-start', handleStart);
       window.removeEventListener('app:navigation-end', handleEnd);
     };
-  }, []);
+  }, [disableLoader]);
 
-  if (!isNavigating) return null;
+  if (disableLoader || !isNavigating) return null;
 
   return (
     <PageLoader

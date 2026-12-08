@@ -13,7 +13,10 @@ import {
   X,
 } from "lucide-react";
 import { formatFloorOrdinal } from "@/lib/portalUtils";
-import { shouldHideResidentialSpecsSection } from "@/lib/propertyFormHelpers";
+import {
+  getPropertyAreaMeta,
+  shouldHideResidentialSpecsSection,
+} from "@/lib/propertyFormHelpers";
 
 export interface FloorPlanHotspot {
   id?: string;
@@ -81,8 +84,23 @@ export function InteractiveFloorMapViewer({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const safeFloor = floorPlans?.[activeFloorIndex] || floorPlans?.[0];
-  const thumbCount = safeFloor ? 1 + propertyImages.length : 0;
+  const seenUrls = new Set<string>();
+  const allThumbnails: Array<{ type: string; url: string; label: string }> = [];
+  if (safeFloor?.planImageUrl?.trim()) {
+    const u = safeFloor.planImageUrl.trim();
+    seenUrls.add(u);
+    allThumbnails.push({ type: "map", url: u, label: safeFloor.floorName });
+  }
+  propertyImages.forEach((img, i) => {
+    const u = img?.trim();
+    if (u && !seenUrls.has(u)) {
+      seenUrls.add(u);
+      allThumbnails.push({ type: "photo", url: u, label: `Photo ${i + 1}` });
+    }
+  });
+  const thumbCount = allThumbnails.length;
   const hideResidentialSpecs = shouldHideResidentialSpecsSection(propertyType);
+  const areaLabel = getPropertyAreaMeta(propertyType).shortLabel;
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -113,25 +131,6 @@ export function InteractiveFloorMapViewer({
   const hotspots = (currentFloor.hotspots || []).filter(
     (s) => !s.title?.includes("IOT TV") && !s.subtitle?.includes("29489")
   );
-
-  const allThumbnails = [
-    ...(currentFloor.planImageUrl?.trim()
-      ? [
-          {
-            type: "map",
-            url: currentFloor.planImageUrl.trim(),
-            label: currentFloor.floorName,
-          },
-        ]
-      : []),
-    ...propertyImages
-      .filter((img) => Boolean(img && img.trim()))
-      .map((img, i) => ({
-        type: "photo",
-        url: img.trim(),
-        label: `Photo ${i + 1}`,
-      })),
-  ];
 
   const effectiveThumbIndex =
     activeThumbnailIndex !== null && allThumbnails[activeThumbnailIndex]
@@ -261,7 +260,7 @@ export function InteractiveFloorMapViewer({
               <dl className="grid grid-cols-2 gap-2 text-xs">
                 {carpetArea && (
                   <div className="bg-card-white p-2.5 border border-line">
-                    <dt className="text-muted-ink text-[10px] uppercase font-semibold">Carpet Area</dt>
+                    <dt className="text-muted-ink text-[10px] uppercase font-semibold">{areaLabel}</dt>
                     <dd className="font-bold text-ink mt-0.5">{carpetArea} {areaUnit}</dd>
                   </div>
                 )}

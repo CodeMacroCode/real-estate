@@ -20,6 +20,28 @@ export interface IWebsiteSeoSettings {
   pages?: IWebsiteSeoPages;
 }
 
+export interface IWebsiteTestimonialItem {
+  name: string;
+  designation?: string;
+  company?: string;
+  description: string;
+  details?: string;
+  videoUrl?: string;
+  imageUrl?: string;
+  cardStyle?: "auto" | "video" | "dark_quote" | "split_accent";
+}
+
+export interface IWebsiteNavbarVisibility {
+  home?: boolean;
+  buy?: boolean;
+  rent?: boolean;
+  properties?: boolean;
+  projects?: boolean;
+  about?: boolean;
+  testimonials?: boolean;
+  contact?: boolean;
+}
+
 export interface IWebsiteSettingDocument extends Document {
   adminId: Types.ObjectId;
   branding: {
@@ -95,6 +117,8 @@ export interface IWebsiteSettingDocument extends Document {
     category?: string;
     url: string;
   }>;
+  testimonials?: IWebsiteTestimonialItem[];
+  navbarVisibility?: IWebsiteNavbarVisibility;
   homeTemplate?: "default" | "template1";
   seo?: IWebsiteSeoSettings;
   createdAt: Date;
@@ -202,10 +226,36 @@ const WebsiteSettingSchema = new Schema<IWebsiteSettingDocument>(
         url: { type: String, trim: true, default: "" },
       },
     ],
+    testimonials: [
+      {
+        name: { type: String, trim: true, default: "" },
+        designation: { type: String, trim: true, default: "" },
+        company: { type: String, trim: true, default: "" },
+        description: { type: String, trim: true, default: "" },
+        details: { type: String, trim: true, default: "" },
+        videoUrl: { type: String, trim: true, default: "" },
+        imageUrl: { type: String, trim: true, default: "" },
+        cardStyle: {
+          type: String,
+          enum: ["auto", "video", "dark_quote", "split_accent"],
+          default: "auto",
+        },
+      },
+    ],
     homeTemplate: {
       type: String,
       enum: ["default", "template1"],
       default: "default",
+    },
+    navbarVisibility: {
+      home: { type: Boolean, default: true },
+      buy: { type: Boolean, default: true },
+      rent: { type: Boolean, default: true },
+      properties: { type: Boolean, default: true },
+      projects: { type: Boolean, default: true },
+      about: { type: Boolean, default: true },
+      testimonials: { type: Boolean, default: true },
+      contact: { type: Boolean, default: true },
     },
     seo: {
       metaTitle: { type: String, trim: true, default: "" },

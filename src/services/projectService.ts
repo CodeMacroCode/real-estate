@@ -19,9 +19,13 @@ export interface SsrProjectItem {
     landmark?: string;
     lat?: number;
     lng?: number;
+    googleMapsEmbedUrl?: string;
   };
   reraNumber?: string;
   carpetArea?: number;
+  pricingMode?: "overall" | "per_sqft";
+  price?: number;
+  pricePerUnitArea?: number;
   constructionStatus: string;
   totalUnits: number;
   availableUnits: number;
@@ -32,7 +36,9 @@ export interface SsrProjectItem {
   furnishing?: string;
   amenities?: string[];
   coverImage?: string;
+  coverImageShowOnWebsite?: boolean;
   images?: string[];
+  featureImages?: Array<{ title: string; imageUrl: string; showOnWebsite?: boolean }>;
   brochureUrl?: string;
   socialMediaUrl?: string;
   socialMediaUrls?: string[];
@@ -202,6 +208,9 @@ export async function getSsrProjects({
     location: doc.location || { address: "", city: "" },
     reraNumber: doc.reraNumber || "",
     carpetArea: doc.carpetArea,
+    pricingMode: doc.pricingMode === "per_sqft" ? "per_sqft" : "overall",
+    price: doc.price,
+    pricePerUnitArea: doc.pricePerUnitArea,
     constructionStatus: doc.constructionStatus,
     totalUnits: doc.totalUnits || 0,
     availableUnits: doc.availableUnits || 0,
@@ -212,7 +221,15 @@ export async function getSsrProjects({
     furnishing: doc.furnishing || "Unfurnished",
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
     coverImage: doc.media?.coverImage || "",
+    coverImageShowOnWebsite: doc.media?.coverImageShowOnWebsite !== false,
     images: Array.isArray(doc.media?.images) ? doc.media.images : [],
+    featureImages: Array.isArray(doc.media?.featureImages)
+      ? doc.media.featureImages.slice(0, 6).map((f: any) => ({
+          title: f?.title || "",
+          imageUrl: f?.imageUrl || "",
+          showOnWebsite: f?.showOnWebsite !== false,
+        }))
+      : [],
     brochureUrl: doc.media?.brochureUrl || "",
     socialMediaUrl: doc.media?.socialMediaUrl || "",
     socialMediaUrls: normalizeSocialMediaUrls(

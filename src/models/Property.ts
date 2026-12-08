@@ -128,12 +128,14 @@ export interface IPropertyDocument extends Document {
   media: {
     featuredImage?: string;
     images: string[];
+    hiddenWebsiteImages?: string[];
     videos?: string[];
     floorPlans?: string[];
     floorPlanMaps?: Array<{
       floorName: string;
       floorNumber?: number;
       planImageUrl: string;
+      showOnWebsite?: boolean;
       hotspots?: Array<{
         id?: string;
         xPercent: number;
@@ -338,6 +340,7 @@ const PropertySchema = new Schema<IPropertyDocument>(
     media: {
       featuredImage: { type: String },
       images: [{ type: String }],
+      hiddenWebsiteImages: [{ type: String }],
       videos: [{ type: String }],
       floorPlans: [{ type: String }],
       floorPlanMaps: [
@@ -345,6 +348,7 @@ const PropertySchema = new Schema<IPropertyDocument>(
           floorName: { type: String, required: true },
           floorNumber: { type: Number },
           planImageUrl: { type: String, required: true },
+          showOnWebsite: { type: Boolean, default: true },
           hotspots: [
             {
               id: { type: String },

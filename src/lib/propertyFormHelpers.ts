@@ -4,6 +4,7 @@ export interface PropertyFloorPlanItem {
   floorName: string;
   floorNumber?: number;
   planImageUrl: string;
+  showOnWebsite?: boolean;
   hotspots?: Array<{
     id?: string;
     xPercent: number;
@@ -117,6 +118,7 @@ const COMMERCIAL_TOKENS = new Set([
 
 const LAND_TOKENS = new Set([
   "commercialland",
+  "commercialplot",
   "agriculturalland",
   "agriculturallandfarm",
   "agricultureland",
@@ -239,6 +241,114 @@ export function shouldHideResidentialSpecsSection(
     slug.includes("pre_leased") ||
     slug.includes("income_generat")
   );
+}
+
+/**
+ * Returns true when the property/project type is a Plot or Land type
+ * (Commercial Plot, Residential Plot, NA Plot, Commercial Land, Agricultural Land, etc.)
+ * where Price Valuation Mode is locked to Per Sq. Ft.
+ */
+export function isPlotPropertyType(propertyType?: string | null): boolean {
+  if (!propertyType || typeof propertyType !== "string") return false;
+  const token = normalizeToken(propertyType);
+  return (
+    token === "plot" ||
+    token === "naplot" ||
+    token === "commercialplot" ||
+    token === "residentialplot" ||
+    token.includes("plot") ||
+    token === "land" ||
+    token === "commercialland" ||
+    token === "agriculturalland" ||
+    token === "agricultureland" ||
+    token === "farmland" ||
+    token.endsWith("land") ||
+    token.includes("agricultur")
+  );
+}
+
+export interface PropertyAreaMeta {
+  formLabel: string;
+  shortLabel: string;
+  placeholder: string;
+  unitLabel: string;
+}
+
+/**
+ * Returns the contextual area/size label for a given property or project type
+ * (e.g. Plot Size for plots, Land Area for land/farms, Warehouse Area for
+ * warehouses, Built-up Area for commercial spaces, Carpet/Total Area for residential).
+ */
+export function getPropertyAreaMeta(
+  propertyType?: string | null,
+  pricingMode?: "overall" | "per_sqft",
+): PropertyAreaMeta {
+  const token = propertyType ? normalizeToken(propertyType) : "";
+
+  if (token.includes("plot")) {
+    return {
+      formLabel: "Plot Size (Sq. Ft.)",
+      shortLabel: "Plot Size",
+      placeholder: "e.g. 2400",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token === "land" ||
+    token === "commercialland" ||
+    token.includes("agricultur") ||
+    token.includes("farm") ||
+    token.endsWith("land")
+  ) {
+    return {
+      formLabel: "Land Area (Sq. Ft.)",
+      shortLabel: "Land Area",
+      placeholder: "e.g. 10000",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token.includes("warehouse") ||
+    token.includes("godown") ||
+    token.includes("industrial")
+  ) {
+    return {
+      formLabel: "Warehouse / Built-up Area (Sq. Ft.)",
+      shortLabel: "Warehouse Area",
+      placeholder: "e.g. 5000",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  if (
+    token.includes("office") ||
+    token.includes("retail") ||
+    token.includes("shop") ||
+    token.includes("showroom") ||
+    token.includes("coworking") ||
+    token.includes("preleased") ||
+    token.includes("incomegenerat") ||
+    token === "commercial"
+  ) {
+    return {
+      formLabel: "Built-up Area (Sq. Ft.)",
+      shortLabel: "Built-up Area",
+      placeholder: "e.g. 1500",
+      unitLabel: "Sq. Ft.",
+    };
+  }
+
+  return {
+    formLabel:
+      pricingMode === "per_sqft"
+        ? "Total Area (Sq. Ft.)"
+        : "Carpet Area (Sq. Ft.)",
+    shortLabel: pricingMode === "per_sqft" ? "Total Area" : "Carpet Area",
+    placeholder: "e.g. 1250",
+    unitLabel: "Sq. Ft.",
+  };
 }
 
 /**
@@ -401,10 +511,88 @@ export function extractPropertyFormState(
     selectedOwnerLabel,
     existingImages: Array.isArray(raw.media?.images) ? raw.media.images : [],
     floorPlans: Array.isArray(raw.media?.floorPlanMaps)
-      ? raw.media.floorPlanMaps
+      ? raw.media.floorPlanMaps.map((fp: any) => ({
+          ...fp,
+          showOnWebsite: fp?.showOnWebsite !== false,
+        }))
       : [],
     brochureUrl: typeof raw.media?.brochureUrl === "string" ? raw.media.brochureUrl : "",
     brochureMimeType:
       typeof raw.media?.brochureMimeType === "string" ? raw.media.brochureMimeType : "",
   };
+}
+
+/**
+ * Validates that an optional Google Maps Embed Location input is either blank,
+ * a valid Google Maps Embed URL (/maps/embed or output=embed), or an <iframe>
+ * snippet whose src points to a valid Google Maps Embed URL.
+ */
+export function validateGoogleMapsEmbedInput(raw?: string | null): {
+  valid: boolean;
+  embedUrl: string;
+  error?: string;
+} {
+  if (!raw || typeof raw !== "string" || !raw.trim()) {
+    return { valid: true, embedUrl: "" };
+  }
+
+  const trimmed = raw.trim();
+  let candidateUrl = "";
+
+  if (trimmed.toLowerCase().includes("<iframe")) {
+    const srcMatch = trimmed.match(/src=["'](.*?)["']/i);
+    if (!srcMatch || !srcMatch[1]?.trim()) {
+      return {
+        valid: false,
+        embedUrl: "",
+        error:
+          'Invalid <iframe> code: missing a valid src="..." Google Maps embed URL.',
+      };
+    }
+    candidateUrl = srcMatch[1].trim();
+  } else {
+    candidateUrl = trimmed;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidateUrl);
+  } catch {
+    return {
+      valid: false,
+      embedUrl: "",
+      error:
+        "Invalid format. Paste a Google Maps Embed URL (https://www.google.com/maps/embed?...) or <iframe> embed code.",
+    };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return {
+      valid: false,
+      embedUrl: "",
+      error: "Google Maps Embed URL must start with https:// or http://.",
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isGoogleMapsHost =
+    host === "www.google.com" ||
+    host === "google.com" ||
+    host === "maps.google.com" ||
+    host.endsWith(".google.com");
+
+  const isEmbedPath =
+    parsed.pathname.startsWith("/maps/embed") ||
+    parsed.searchParams.get("output") === "embed";
+
+  if (!isGoogleMapsHost || !isEmbedPath) {
+    return {
+      valid: false,
+      embedUrl: "",
+      error:
+        "Only Google Maps Embed URLs (/maps/embed or output=embed) or <iframe> embed codes are allowed.",
+    };
+  }
+
+  return { valid: true, embedUrl: candidateUrl };
 }
