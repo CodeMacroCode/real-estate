@@ -560,12 +560,12 @@ export default function PublicPortalClient({
         </section>
       )}
 
-      {/* Top 5 Properties (Matching New Projects centered header, city pills, rounded cards) */}
+      {/* Listed Properties (Matching New Projects centered header, city pills, rounded cards) */}
       {initialProperties.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 my-12">
           <div className="text-center max-w-2xl mx-auto mb-8">
             <h2 className="font-serif text-3xl sm:text-4xl font-bold text-ink-green">
-              Top 5 Properties
+              Listed Properties
             </h2>
             <div className="w-10 h-[3px] bg-brass mx-auto my-3 rounded-full" />
             <p className="text-xs sm:text-sm italic text-muted-ink">
