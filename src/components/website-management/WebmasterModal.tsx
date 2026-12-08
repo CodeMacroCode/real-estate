@@ -2838,9 +2838,9 @@ export function WebmasterModal({
                     badge: "Template Design 1",
                     title: "Modern Showcase Layout",
                     description:
-                      "Centered New Projects & Top 5 Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
+                      "Centered New Projects & Listed Properties with top-5 city filter pills, 5-column cards, balanced Property & New Projects video showcase, and Real Estate News in 60 Seconds.",
                     highlights: [
-                      "New Projects + Top 5 Properties (5-column single row)",
+                      "New Projects + Listed Properties (5-column single row)",
                       "Top 5 City Filter Pills & See More buttons",
                       "Property & New Projects Video Showcase + News in 60s",
                     ],
