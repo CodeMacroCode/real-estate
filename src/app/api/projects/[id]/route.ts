@@ -141,8 +141,10 @@ export async function PATCH(
         ? Number(body.pricePerUnitArea)
         : undefined;
     }
+    if (typeof body.priceNote === "string") updateFields.priceNote = body.priceNote.trim();
     if (body.amenities) updateFields.amenities = body.amenities;
     if (body.description !== undefined) updateFields.description = body.description;
+    if (typeof body.aboutUs === "string") updateFields.aboutUs = body.aboutUs.trim();
     if (body.isPublishedOnWebsite !== undefined) updateFields.isPublishedOnWebsite = body.isPublishedOnWebsite;
     if (body.featuredOnWebsite !== undefined) updateFields.featuredOnWebsite = body.featuredOnWebsite;
     if (body.location) {

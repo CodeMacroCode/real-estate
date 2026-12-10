@@ -34,6 +34,7 @@ export interface SsrPropertyItem {
     securityDeposit?: number;
     pricePerUnitArea?: number;
     pricingMode?: "overall" | "per_sqft";
+    priceNote?: string;
   };
   areaDetails: {
     carpetArea?: number;
@@ -75,6 +76,7 @@ export interface SsrPropertyItem {
     }>;
   };
   amenities?: string[];
+  aboutUs?: string;
   furnishing?: string;
   bedrooms?: number;
   bathrooms?: number;
@@ -302,6 +304,7 @@ export async function getSsrProperties({
       ),
     },
     amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
+    aboutUs: typeof doc.aboutUs === "string" ? doc.aboutUs : "",
     furnishing: doc.residentialSpecs?.furnishing || "Unfurnished",
     bedrooms: doc.residentialSpecs?.bedrooms || 0,
     bathrooms: doc.residentialSpecs?.bathrooms || 0,

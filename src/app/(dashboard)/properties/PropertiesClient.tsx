@@ -153,6 +153,9 @@ export function PropertiesClient({
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [statusTargetProperty, setStatusTargetProperty] = useState<any>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [expandedTextCells, setExpandedTextCells] = useState<Record<string, boolean>>({});
+  const toggleTextCell = (key: string) =>
+    setExpandedTextCells((prev) => ({ ...prev, [key]: !prev[key] }));
   const [propertyStatusForm, setPropertyStatusForm] = useState({
     status: "Available",
     clientId: "",
@@ -839,6 +842,7 @@ export function PropertiesClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: formData.title,
+          aboutUs: formData.aboutUs?.trim() || "",
           propertyCategory: formData.propertyCategory,
           propertyType: formData.propertyType,
           transactionType: formData.transactionType,
@@ -872,6 +876,7 @@ export function PropertiesClient({
               formData.transactionType !== "Sale"
                 ? Number(formData.monthlyRent)
                 : undefined,
+            priceNote: formData.priceNote?.trim() || "",
           },
           areaDetails: {
             carpetArea: Number(formData.carpetArea),
@@ -1034,6 +1039,7 @@ export function PropertiesClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: formData.title,
+          aboutUs: formData.aboutUs?.trim() || "",
           propertyCategory: formData.propertyCategory,
           propertyType: formData.propertyType,
           transactionType: formData.transactionType,
@@ -1067,6 +1073,7 @@ export function PropertiesClient({
               formData.transactionType !== "Sale"
                 ? Number(formData.monthlyRent)
                 : undefined,
+            priceNote: formData.priceNote?.trim() || "",
           },
           areaDetails: {
             carpetArea: Number(formData.carpetArea),
@@ -1420,6 +1427,12 @@ export function PropertiesClient({
               <TableHead className="whitespace-nowrap">
                 Pricing / Rent
               </TableHead>
+              <TableHead className="min-w-[150px]">
+                Price Note
+              </TableHead>
+              <TableHead className="min-w-[160px]">
+                About Us
+              </TableHead>
               <TableHead className="text-center whitespace-nowrap">
                 Status
               </TableHead>
@@ -1436,7 +1449,7 @@ export function PropertiesClient({
             {initialProperties.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={10}
+                  colSpan={12}
                   className="h-32 text-center text-xs text-slate-400"
                 >
                   No properties found in inventory.
@@ -1542,6 +1555,56 @@ export function PropertiesClient({
                           {p.investmentSpecs.grossYieldPercent}% Gross Yield
                         </div>
                       ) : null}
+                    </TableCell>
+                    <TableCell className="min-w-[150px] max-w-[200px]">
+                      {p.pricing?.priceNote ? (
+                        <div>
+                          <p
+                            className={`text-[11px] text-slate-600 whitespace-pre-wrap break-words ${
+                              expandedTextCells[`${p._id}:note`] ? "" : "line-clamp-2"
+                            }`}
+                            title={p.pricing.priceNote}
+                          >
+                            {p.pricing.priceNote}
+                          </p>
+                          {p.pricing.priceNote.length > 45 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTextCell(`${p._id}:note`)}
+                              className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                            >
+                              {expandedTextCells[`${p._id}:note`] ? "Show less" : "See more"}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-300">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-[160px] max-w-[220px]">
+                      {p.aboutUs ? (
+                        <div>
+                          <p
+                            className={`text-[11px] text-slate-600 whitespace-pre-wrap break-words ${
+                              expandedTextCells[`${p._id}:about`] ? "" : "line-clamp-2"
+                            }`}
+                            title={p.aboutUs}
+                          >
+                            {p.aboutUs}
+                          </p>
+                          {p.aboutUs.length > 45 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTextCell(`${p._id}:about`)}
+                              className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                            >
+                              {expandedTextCells[`${p._id}:about`] ? "Show less" : "See more"}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-300">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">
                       <span
@@ -2698,39 +2761,55 @@ export function PropertiesClient({
               {formData.transactionType === "Sale" && (() => {
                 const plotOnly = isPlotPropertyType(formData.propertyType);
                 return (
-                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                    <span className="text-[11px] font-semibold text-slate-700">
-                      Price Valuation Mode
-                    </span>
-                    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                      {!plotOnly && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Price Valuation Mode
+                      </span>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                        {!plotOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({ ...formData, pricingMode: "overall" })
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                              formData.pricingMode === "overall"
+                                ? "bg-blue-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Overall Value
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
-                            setFormData({ ...formData, pricingMode: "overall" })
+                            setFormData({ ...formData, pricingMode: "per_sqft" })
                           }
                           className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                            formData.pricingMode === "overall"
+                            plotOnly || formData.pricingMode === "per_sqft"
                               ? "bg-blue-600 text-white"
                               : "text-slate-600 hover:text-slate-900"
                           }`}
                         >
-                          Overall Value
+                          Per Sq. Ft.
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormData({ ...formData, pricingMode: "per_sqft" })
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Price Note (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.priceNote}
+                        onChange={(e) =>
+                          setFormData({ ...formData, priceNote: e.target.value })
                         }
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                          plotOnly || formData.pricingMode === "per_sqft"
-                            ? "bg-blue-600 text-white"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Per Sq. Ft.
-                      </button>
+                        placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                        className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
                     </div>
                   </div>
                 );
@@ -2955,6 +3034,21 @@ export function PropertiesClient({
                 }
                 accentColor="blue"
               />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  About Us (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.aboutUs}
+                  onChange={(e) =>
+                    setFormData({ ...formData, aboutUs: e.target.value })
+                  }
+                  placeholder="Write a short description or highlights about this property..."
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                />
+              </div>
 
               {/* Furnishing, Bedrooms, Bathrooms & Amenities from Master Settings */}
               {!hideResidentialSpecs && renderResidentialSpecsSection("blue")}
@@ -3552,39 +3646,55 @@ export function PropertiesClient({
               {formData.transactionType === "Sale" && (() => {
                 const plotOnly = isPlotPropertyType(formData.propertyType);
                 return (
-                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                    <span className="text-[11px] font-semibold text-slate-700">
-                      Price Valuation Mode
-                    </span>
-                    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                      {!plotOnly && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Price Valuation Mode
+                      </span>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                        {!plotOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({ ...formData, pricingMode: "overall" })
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                              formData.pricingMode === "overall"
+                                ? "bg-indigo-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Overall Value
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
-                            setFormData({ ...formData, pricingMode: "overall" })
+                            setFormData({ ...formData, pricingMode: "per_sqft" })
                           }
                           className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                            formData.pricingMode === "overall"
+                            plotOnly || formData.pricingMode === "per_sqft"
                               ? "bg-indigo-600 text-white"
                               : "text-slate-600 hover:text-slate-900"
                           }`}
                         >
-                          Overall Value
+                          Per Sq. Ft.
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormData({ ...formData, pricingMode: "per_sqft" })
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Price Note (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.priceNote}
+                        onChange={(e) =>
+                          setFormData({ ...formData, priceNote: e.target.value })
                         }
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                          plotOnly || formData.pricingMode === "per_sqft"
-                            ? "bg-indigo-600 text-white"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Per Sq. Ft.
-                      </button>
+                        placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                        className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
                     </div>
                   </div>
                 );
@@ -3808,6 +3918,21 @@ export function PropertiesClient({
                 }
                 accentColor="indigo"
               />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  About Us (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.aboutUs}
+                  onChange={(e) =>
+                    setFormData({ ...formData, aboutUs: e.target.value })
+                  }
+                  placeholder="Write a short description or highlights about this property..."
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                />
+              </div>
 
               {/* Furnishing, Bedrooms, Bathrooms & Amenities in Edit Modal */}
               {!hideResidentialSpecs && renderResidentialSpecsSection("indigo")}

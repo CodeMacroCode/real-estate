@@ -123,6 +123,7 @@ export async function POST(req: NextRequest) {
       plotSpecs,
       investmentSpecs,
       amenities,
+      aboutUs,
       media,
       publishing,
     } = body;
@@ -251,6 +252,7 @@ export async function POST(req: NextRequest) {
         : Array.isArray(amenities)
           ? amenities
           : [],
+      aboutUs: typeof aboutUs === "string" ? aboutUs.trim() : "",
       media: media || { images: [], videos: [], floorPlans: [] },
       publishing: {
         publishOnWebsite: finalPublish,

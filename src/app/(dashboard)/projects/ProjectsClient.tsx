@@ -105,6 +105,9 @@ export function ProjectsClient({
   const canPublishProject = hasPermission(role, "projects", "publish");
   const showTrash = searchParams.get("deleted") === "true";
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [expandedTextCells, setExpandedTextCells] = useState<Record<string, boolean>>({});
+  const toggleTextCell = (key: string) =>
+    setExpandedTextCells((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const {
     pendingRestore,
@@ -224,11 +227,13 @@ export function ProjectsClient({
     address: "",
     googleMapsEmbedUrl: "",
     socialMediaUrls: [] as string[],
+    aboutUs: "",
     reraNumber: "",
     carpetArea: "",
     pricingMode: "overall" as "overall" | "per_sqft",
     price: "",
     pricePerUnitArea: "",
+    priceNote: "",
     furnishing: "Unfurnished",
     amenities: [] as string[],
     isPublishedOnWebsite: true,
@@ -255,11 +260,13 @@ export function ProjectsClient({
     address: "",
     googleMapsEmbedUrl: "",
     socialMediaUrls: [] as string[],
+    aboutUs: "",
     reraNumber: "",
     carpetArea: "",
     pricingMode: "overall" as "overall" | "per_sqft",
     price: "",
     pricePerUnitArea: "",
+    priceNote: "",
     furnishing: "Unfurnished",
     amenities: [] as string[],
     isPublishedOnWebsite: true,
@@ -506,6 +513,8 @@ export function ProjectsClient({
       pricePerUnitArea: (p as any).pricePerUnitArea
         ? String((p as any).pricePerUnitArea)
         : "",
+      priceNote: typeof p.priceNote === "string" ? p.priceNote : "",
+      aboutUs: typeof p.aboutUs === "string" ? p.aboutUs : "",
       furnishing: (p as any).furnishing || "Unfurnished",
       amenities: Array.isArray(p.amenities) ? p.amenities : [],
       isPublishedOnWebsite: p.isPublishedOnWebsite,
@@ -629,6 +638,8 @@ export function ProjectsClient({
             editFormData.pricePerUnitArea
               ? Number(editFormData.pricePerUnitArea)
               : undefined,
+          priceNote: editFormData.priceNote?.trim() || "",
+          aboutUs: editFormData.aboutUs?.trim() || "",
           amenities: editFormData.amenities,
           furnishing: editFormData.furnishing,
           isPublishedOnWebsite: editFormData.isPublishedOnWebsite,
@@ -782,6 +793,8 @@ export function ProjectsClient({
             formData.pricePerUnitArea
               ? Number(formData.pricePerUnitArea)
               : undefined,
+          priceNote: formData.priceNote?.trim() || "",
+          aboutUs: formData.aboutUs?.trim() || "",
           location: {
             address: formData.address,
             city: formData.city,
@@ -830,11 +843,13 @@ export function ProjectsClient({
         address: "",
         googleMapsEmbedUrl: "",
         socialMediaUrls: [],
+        aboutUs: "",
         reraNumber: "",
         carpetArea: "",
         pricingMode: "overall",
         price: "",
         pricePerUnitArea: "",
+        priceNote: "",
         furnishing: "Unfurnished",
         amenities: [],
         isPublishedOnWebsite: true,
@@ -1076,6 +1091,8 @@ export function ProjectsClient({
               <TableHead className="min-w-[180px]">Project & Developer</TableHead>
               <TableHead className="whitespace-nowrap">Type & Status</TableHead>
               <TableHead className="whitespace-nowrap">Carpet Area</TableHead>
+              <TableHead className="min-w-[150px]">Price Note</TableHead>
+              <TableHead className="min-w-[160px]">About Us</TableHead>
               <TableHead className="whitespace-nowrap">City & Location</TableHead>
               <TableHead className="text-center whitespace-nowrap">Live Units Rollup</TableHead>
               <TableHead className="text-center whitespace-nowrap">Website Display</TableHead>
@@ -1086,7 +1103,7 @@ export function ProjectsClient({
           <TableBody>
             {initialProjects.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={10} className="h-32 text-center text-xs text-slate-400">
+                <TableCell colSpan={12} className="h-32 text-center text-xs text-slate-400">
                   No projects found. Create your first real estate project above.
                 </TableCell>
               </TableRow>
@@ -1150,6 +1167,56 @@ export function ProjectsClient({
                       </span>
                     ) : (
                       <span className="text-slate-400">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="min-w-[150px] max-w-[200px]">
+                    {p.priceNote ? (
+                      <div>
+                        <p
+                          className={`text-[11px] text-slate-600 whitespace-pre-wrap break-words ${
+                            expandedTextCells[`${p._id}:note`] ? "" : "line-clamp-2"
+                          }`}
+                          title={p.priceNote}
+                        >
+                          {p.priceNote}
+                        </p>
+                        {p.priceNote.length > 45 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleTextCell(`${p._id}:note`)}
+                            className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                          >
+                            {expandedTextCells[`${p._id}:note`] ? "Show less" : "See more"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-300">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="min-w-[160px] max-w-[220px]">
+                    {p.aboutUs ? (
+                      <div>
+                        <p
+                          className={`text-[11px] text-slate-600 whitespace-pre-wrap break-words ${
+                            expandedTextCells[`${p._id}:about`] ? "" : "line-clamp-2"
+                          }`}
+                          title={p.aboutUs}
+                        >
+                          {p.aboutUs}
+                        </p>
+                        {p.aboutUs.length > 45 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleTextCell(`${p._id}:about`)}
+                            className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                          >
+                            {expandedTextCells[`${p._id}:about`] ? "Show less" : "See more"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-300">—</span>
                     )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
@@ -1800,39 +1867,55 @@ export function ProjectsClient({
                 );
                 return (
                   <>
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                      <span className="text-[11px] font-semibold text-slate-700">
-                        Price Valuation Mode
-                      </span>
-                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                        {!plotOnly && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-700">
+                          Price Valuation Mode
+                        </span>
+                        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                          {!plotOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData({ ...formData, pricingMode: "overall" })
+                              }
+                              className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                                formData.pricingMode === "overall"
+                                  ? "bg-blue-600 text-white"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              Overall Value
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
-                              setFormData({ ...formData, pricingMode: "overall" })
+                              setFormData({ ...formData, pricingMode: "per_sqft" })
                             }
                             className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                              formData.pricingMode === "overall"
+                              effectiveMode === "per_sqft"
                                 ? "bg-blue-600 text-white"
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            Overall Value
+                            Per Sq. Ft.
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormData({ ...formData, pricingMode: "per_sqft" })
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Price Note (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.priceNote}
+                          onChange={(e) =>
+                            setFormData({ ...formData, priceNote: e.target.value })
                           }
-                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                            effectiveMode === "per_sqft"
-                              ? "bg-blue-600 text-white"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Per Sq. Ft.
-                        </button>
+                          placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                          className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
                       </div>
                     </div>
 
@@ -2021,6 +2104,21 @@ export function ProjectsClient({
                 }
                 accentColor="blue"
               />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  About Us (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.aboutUs}
+                  onChange={(e) =>
+                    setFormData({ ...formData, aboutUs: e.target.value })
+                  }
+                  placeholder="Write a short description or highlights about this project..."
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                />
+              </div>
 
               {/* Project Brochure Uploader (Add Modal) */}
               <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">
@@ -2520,45 +2618,64 @@ export function ProjectsClient({
                 );
                 return (
                   <>
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                      <span className="text-[11px] font-semibold text-slate-700">
-                        Price Valuation Mode
-                      </span>
-                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                        {!plotOnly && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-700">
+                          Price Valuation Mode
+                        </span>
+                        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                          {!plotOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditFormData({
+                                  ...editFormData,
+                                  pricingMode: "overall",
+                                })
+                              }
+                              className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
+                                editFormData.pricingMode === "overall"
+                                  ? "bg-indigo-600 text-white"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              Overall Value
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
                               setEditFormData({
                                 ...editFormData,
-                                pricingMode: "overall",
+                                pricingMode: "per_sqft",
                               })
                             }
                             className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                              editFormData.pricingMode === "overall"
+                              effectiveMode === "per_sqft"
                                 ? "bg-indigo-600 text-white"
                                 : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            Overall Value
+                            Per Sq. Ft.
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Price Note (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={editFormData.priceNote}
+                          onChange={(e) =>
                             setEditFormData({
                               ...editFormData,
-                              pricingMode: "per_sqft",
+                              priceNote: e.target.value,
                             })
                           }
-                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition ${
-                            effectiveMode === "per_sqft"
-                              ? "bg-indigo-600 text-white"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Per Sq. Ft.
-                        </button>
+                          placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                          className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
                       </div>
                     </div>
 
@@ -2750,6 +2867,21 @@ export function ProjectsClient({
                 }
                 accentColor="indigo"
               />
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  About Us (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={editFormData.aboutUs}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, aboutUs: e.target.value })
+                  }
+                  placeholder="Write a short description or highlights about this project..."
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                />
+              </div>
 
               {/* Project Brochure Uploader (Edit Modal) */}
               <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200/80 space-y-2.5">

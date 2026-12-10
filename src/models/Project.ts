@@ -27,8 +27,10 @@ export interface IProjectDocument extends Document {
   pricingMode?: "overall" | "per_sqft";
   price?: number;
   pricePerUnitArea?: number;
+  priceNote?: string;
   amenities: string[];
   description?: string;
+  aboutUs?: string;
   media: {
     coverImage?: string;
     coverImageShowOnWebsite?: boolean;
@@ -109,8 +111,10 @@ const ProjectSchema = new Schema<IProjectDocument>(
     },
     price: { type: Number },
     pricePerUnitArea: { type: Number },
+    priceNote: { type: String, trim: true, default: "" },
     amenities: [{ type: String, trim: true }],
     description: { type: String, default: "" },
+    aboutUs: { type: String, trim: true, default: "" },
     media: {
       coverImage: { type: String },
       coverImageShowOnWebsite: { type: Boolean, default: true },
