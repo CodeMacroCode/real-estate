@@ -26,6 +26,8 @@ export interface SsrProjectItem {
   pricingMode?: "overall" | "per_sqft";
   price?: number;
   pricePerUnitArea?: number;
+  priceNote?: string;
+  aboutUs?: string;
   constructionStatus: string;
   totalUnits: number;
   availableUnits: number;
@@ -211,6 +213,8 @@ export async function getSsrProjects({
     pricingMode: doc.pricingMode === "per_sqft" ? "per_sqft" : "overall",
     price: doc.price,
     pricePerUnitArea: doc.pricePerUnitArea,
+    priceNote: typeof doc.priceNote === "string" ? doc.priceNote : "",
+    aboutUs: typeof doc.aboutUs === "string" ? doc.aboutUs : "",
     constructionStatus: doc.constructionStatus,
     totalUnits: doc.totalUnits || 0,
     availableUnits: doc.availableUnits || 0,

@@ -26,9 +26,11 @@ export interface PropertyFormValues {
   address: string;
   googleMapsEmbedUrl: string;
   socialMediaUrls: string[];
+  aboutUs: string;
   price: number;
   pricePerUnitArea: number;
   pricingMode: "overall" | "per_sqft";
+  priceNote: string;
   monthlyRent: number;
   carpetArea: number;
   areaUnit: string;
@@ -55,9 +57,11 @@ export const DEFAULT_PROPERTY_FORM_DATA: PropertyFormValues = {
   address: "",
   googleMapsEmbedUrl: "",
   socialMediaUrls: [],
+  aboutUs: "",
   price: 0,
   pricePerUnitArea: 0,
   pricingMode: "overall",
+  priceNote: "",
   monthlyRent: 0,
   carpetArea: 0,
   areaUnit: "Sq. Ft.",
@@ -488,10 +492,12 @@ export function extractPropertyFormState(
       raw.media?.socialMediaUrls,
       raw.media?.socialMediaUrl,
     ),
+    aboutUs: typeof raw.aboutUs === "string" ? raw.aboutUs : "",
     price: toFiniteNumber(raw.pricing?.price, 0),
     pricePerUnitArea: toFiniteNumber(raw.pricing?.pricePerUnitArea, 0),
     pricingMode:
       raw.pricing?.pricingMode === "per_sqft" ? "per_sqft" : "overall",
+    priceNote: typeof raw.pricing?.priceNote === "string" ? raw.pricing.priceNote : "",
     monthlyRent: toFiniteNumber(raw.pricing?.monthlyRent, 0),
     carpetArea: toFiniteNumber(raw.areaDetails?.carpetArea, 0),
     areaUnit: raw.areaDetails?.areaUnit || "Sq. Ft.",

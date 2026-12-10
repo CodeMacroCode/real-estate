@@ -160,6 +160,7 @@ export async function PATCH(
     const updateFields: any = {};
 
     if (body.title) updateFields.title = body.title.trim();
+    if (typeof body.aboutUs === "string") updateFields.aboutUs = body.aboutUs.trim();
     if (body.propertyCategory) updateFields.propertyCategory = body.propertyCategory;
     if (body.propertyType) updateFields.propertyType = body.propertyType;
     if (body.transactionType) updateFields.transactionType = body.transactionType;

@@ -47,6 +47,7 @@ export interface IPropertyDocument extends Document {
     price?: number;
     pricePerUnitArea?: number;
     pricingMode?: "overall" | "per_sqft";
+    priceNote?: string;
     isNegotiable: boolean;
     monthlyRent?: number;
     securityDeposit?: number;
@@ -125,6 +126,7 @@ export interface IPropertyDocument extends Document {
   };
 
   amenities: string[];
+  aboutUs?: string;
   media: {
     featuredImage?: string;
     images: string[];
@@ -257,6 +259,7 @@ const PropertySchema = new Schema<IPropertyDocument>(
         enum: ["overall", "per_sqft"],
         default: "overall",
       },
+      priceNote: { type: String, trim: true, default: "" },
       isNegotiable: { type: Boolean, default: false },
       monthlyRent: { type: Number },
       securityDeposit: { type: Number },
@@ -336,6 +339,7 @@ const PropertySchema = new Schema<IPropertyDocument>(
     },
 
     amenities: [{ type: String, trim: true }],
+    aboutUs: { type: String, trim: true, default: "" },
 
     media: {
       featuredImage: { type: String },
