@@ -6,15 +6,15 @@ import {
   Briefcase,
   ShieldCheck,
   History,
-  CheckCircle2,
   ArrowRight,
-  Database,
   Layers,
   User,
 } from 'lucide-react';
 import { getServerAuthContext } from '@/lib/auth/session';
 import { listUsers } from '@/services/userService';
 import { getAuditLogs } from '@/services/auditService';
+import { getDashboardOverview, DashboardOverviewData } from '@/services/dashboardService';
+import { DashboardAnalyticsClient } from '@/components/dashboard/DashboardAnalyticsClient';
 import { logSsrData } from '@/lib/ssrLogger';
 import { hasPermission } from '@/policies/permissionPolicy';
 
@@ -130,9 +130,39 @@ export default async function DashboardPage() {
   const canViewRoles =
     hasPermission(role, 'system_settings', 'view') || hasPermission(role, 'master_settings', 'view');
 
+  const dashboardPermissions = {
+    canViewProperties: isSuperAdmin || hasPermission(role, 'properties', 'view'),
+    canViewProjects: isSuperAdmin || hasPermission(role, 'projects', 'view'),
+    canViewLeads: isSuperAdmin || hasPermission(role, 'leads', 'view'),
+    canViewAppointments:
+      isSuperAdmin ||
+      hasPermission(role, 'site_visits', 'view') ||
+      hasPermission(role, 'follow_ups', 'view'),
+    canViewBookings: isSuperAdmin || hasPermission(role, 'bookings_transactions', 'view'),
+    canViewInquiries: isSuperAdmin || hasPermission(role, 'enquiries', 'view'),
+    canViewClients: isSuperAdmin || hasPermission(role, 'clients', 'view'),
+    canViewOwners: isSuperAdmin || hasPermission(role, 'owners', 'view'),
+    canViewWebsite: isSuperAdmin || hasPermission(role, 'website_cms', 'view'),
+    canViewAuditLogs,
+    canViewStaff: canViewStaffUsers,
+  };
+
   let adminCount = 0;
   let staffCount = 0;
   let auditCount = 0;
+  let overview: DashboardOverviewData | null = null;
+
+  if (!isSuperAdmin) {
+    try {
+      overview = await getDashboardOverview({
+        roleSlug,
+        userId: currentUser._id?.toString() || '',
+        agencyAdminId,
+      });
+    } catch (err) {
+      console.error('Failed to load dashboard overview:', err);
+    }
+  }
 
   try {
     if (isSuperAdmin) {
@@ -472,44 +502,16 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {/* Structural Hierarchy Guarantee Overview */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="text-base font-semibold text-slate-900 mb-4 flex items-center gap-2">
-          <Database className="w-5 h-5 text-blue-600" />
-          Enterprise Delegation Hierarchy
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-sm">
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-slate-900">Super Admin</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Highest authority. Manages all Admin accounts and defines their module and sub-role boundaries.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-slate-900">Admin</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Manages their delegated sub-role staff (Property Manager, Sales Executive, Sales Manager, Website Manager).
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-slate-900">Sub-Role Staff</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Operates within their granted modules and customized 8-Action privilege matrices with full audit compliance.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* ALL-MODEL OVERVIEW, FLOW DIAGRAM & PIE CHARTS (Admin & Sub-Role only) */}
+      {!isSuperAdmin && overview && (
+        <DashboardAnalyticsClient
+          overview={overview}
+          permissions={dashboardPermissions}
+          isSuperAdmin={isSuperAdmin}
+          isAdmin={isAdmin}
+          auditCount={auditCount}
+        />
+      )}
     </div>
   );
 }
