@@ -2797,23 +2797,24 @@ export function PropertiesClient({
                         </button>
                       </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Price Note (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.priceNote}
-                        onChange={(e) =>
-                          setFormData({ ...formData, priceNote: e.target.value })
-                        }
-                        placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
-                        className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
                   </div>
                 );
               })()}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Price Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.priceNote}
+                  onChange={(e) =>
+                    setFormData({ ...formData, priceNote: e.target.value })
+                  }
+                  placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
 
               {(() => {
                 const plotOnly = isPlotPropertyType(formData.propertyType);
@@ -3682,23 +3683,24 @@ export function PropertiesClient({
                         </button>
                       </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Price Note (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.priceNote}
-                        onChange={(e) =>
-                          setFormData({ ...formData, priceNote: e.target.value })
-                        }
-                        placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
-                        className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
                   </div>
                 );
               })()}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Price Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.priceNote}
+                  onChange={(e) =>
+                    setFormData({ ...formData, priceNote: e.target.value })
+                  }
+                  placeholder="e.g. Negotiable for immediate closure, excludes stamp duty..."
+                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
 
               {(() => {
                 const plotOnly = isPlotPropertyType(formData.propertyType);

@@ -21,6 +21,7 @@ import {
   Lock,
   RefreshCw,
   RotateCcw,
+  UserCheck,
 } from "lucide-react";
 import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrMasterOption } from "@/services/masterService";
@@ -53,6 +54,7 @@ const EDITABLE_CATEGORIES = [
   "property_statuses",
   "amenities",
   "furnishing_options",
+  "ownership_types",
 ];
 
 const CATEGORIES = [
@@ -61,6 +63,7 @@ const CATEGORIES = [
   { key: "property_statuses", label: "Property Statuses", icon: Tag },
   { key: "amenities", label: "Amenities", icon: Sparkles },
   { key: "furnishing_options", label: "Furnishing Options", icon: Layers },
+  { key: "ownership_types", label: "Ownership Types", icon: UserCheck },
   { key: "lead_sources", label: "Lead Sources", icon: Globe },
   { key: "lead_statuses", label: "Lead Statuses", icon: CheckCircle },
   { key: "locations", label: "Locations", icon: MapPin },
@@ -539,7 +542,7 @@ export function MasterSettingsClient({
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                           <Building className="size-3" />
-                          Custom Org
+                          {opt.adminName ? `Custom Org • ${opt.adminName}` : "Custom Org"}
                         </span>
                       )}
                     </TableCell>

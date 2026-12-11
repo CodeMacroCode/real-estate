@@ -14,7 +14,7 @@ export interface IOwnerDocument extends Document {
   address?: string;
   company?: string;
   panGstNumber?: string;
-  ownershipType: "Individual" | "Joint" | "Corporate" | "NRI";
+  ownershipType: string;
   preferredContactMethod: "Call" | "WhatsApp" | "Email";
   notes?: string;
   documents: Array<{
@@ -76,7 +76,7 @@ const OwnerSchema = new Schema<IOwnerDocument>(
     },
     ownershipType: {
       type: String,
-      enum: ["Individual", "Joint", "Corporate", "NRI"],
+      trim: true,
       default: "Individual",
     },
     preferredContactMethod: {
@@ -126,6 +126,20 @@ const OwnerSchema = new Schema<IOwnerDocument>(
 OwnerSchema.index({ adminId: 1, ownerId: 1 }, { unique: true });
 OwnerSchema.index({ adminId: 1, mobile: 1 });
 OwnerSchema.index({ adminId: 1, email: 1 });
+
+const existingOwnerModel = mongoose.models.Owner as
+  | Model<IOwnerDocument>
+  | undefined;
+const existingOwnershipEnum = (
+  existingOwnerModel?.schema.path("ownershipType") as any
+)?.enumValues;
+if (
+  existingOwnerModel &&
+  Array.isArray(existingOwnershipEnum) &&
+  existingOwnershipEnum.length > 0
+) {
+  delete mongoose.models.Owner;
+}
 
 export const Owner: Model<IOwnerDocument> =
   mongoose.models.Owner || mongoose.model<IOwnerDocument>("Owner", OwnerSchema);

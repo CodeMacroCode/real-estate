@@ -8,7 +8,8 @@ export type MasterCategory =
   | "lead_statuses"
   | "locations"
   | "amenities"
-  | "furnishing_options";
+  | "furnishing_options"
+  | "ownership_types";
 
 export interface IMasterOptionDocument extends Document {
   isDeleted?: boolean;
@@ -53,6 +54,7 @@ const MasterOptionSchema = new Schema<IMasterOptionDocument>(
         "locations",
         "amenities",
         "furnishing_options",
+        "ownership_types",
       ],
       index: true,
     },
@@ -104,6 +106,20 @@ MasterOptionSchema.index(
   { unique: true },
 );
 MasterOptionSchema.index({ category: 1, isActive: 1, displayOrder: 1 });
+
+const existingMasterOptionModel = mongoose.models.MasterOption as
+  | Model<IMasterOptionDocument>
+  | undefined;
+const existingCategoryEnum = (
+  existingMasterOptionModel?.schema.path("category") as any
+)?.enumValues;
+if (
+  existingMasterOptionModel &&
+  (!Array.isArray(existingCategoryEnum) ||
+    !existingCategoryEnum.includes("ownership_types"))
+) {
+  delete mongoose.models.MasterOption;
+}
 
 export const MasterOption: Model<IMasterOptionDocument> =
   mongoose.models.MasterOption ||

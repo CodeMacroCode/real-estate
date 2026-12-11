@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { TrashToggleButton } from "@/components/ui/TrashToggleButton";
 import { SsrOwnerItem } from "@/services/ownerService";
+import { SsrMasterOption } from "@/services/masterService";
 import { SafeUser } from "@/types";
 import { toast } from "sonner";
 import {
@@ -57,16 +58,45 @@ interface OwnersClientProps {
     limit: number;
     totalPages: number;
   };
+  masterOwnershipTypes?: SsrMasterOption[];
   currentUser: SafeUser;
   roleSlug: string;
 }
 
+const DEFAULT_OWNERSHIP_TYPES = [
+  { value: "Individual", label: "Individual" },
+  { value: "Joint", label: "Joint Ownership" },
+  { value: "Corporate", label: "Corporate / Entity" },
+  { value: "NRI", label: "NRI (Non-Resident Indian)" },
+];
+
 export function OwnersClient({
   initialOwners,
   pagination,
+  masterOwnershipTypes = [],
   currentUser,
   roleSlug,
 }: OwnersClientProps) {
+  const ownershipTypeOptions = React.useMemo(() => {
+    if (masterOwnershipTypes.length > 0) {
+      const seen = new Set<string>();
+      const list: Array<{ value: string; label: string }> = [];
+      for (const opt of masterOwnershipTypes) {
+        if (opt.isActive === false) continue;
+        const label = opt.label?.trim();
+        if (!label) continue;
+        const canonicalValue = ["Individual", "Joint", "Corporate", "NRI"].includes(opt.value)
+          ? opt.value
+          : label;
+        const key = canonicalValue.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ value: canonicalValue, label });
+      }
+      if (list.length > 0) return list;
+    }
+    return DEFAULT_OWNERSHIP_TYPES;
+  }, [masterOwnershipTypes]);
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -365,10 +395,11 @@ export function OwnersClient({
             className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="ALL">All Ownership Types</option>
-            <option value="Individual">Individual</option>
-            <option value="Joint">Joint Ownership</option>
-            <option value="Corporate">Corporate / Entity</option>
-            <option value="NRI">NRI (Non-Resident Indian)</option>
+            {ownershipTypeOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
 
           <button
@@ -790,10 +821,19 @@ export function OwnersClient({
                     onChange={(e) => setFormData({ ...formData, ownershipType: e.target.value })}
                     className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                   >
-                    <option value="Individual">Individual</option>
-                    <option value="Joint">Joint Ownership</option>
-                    <option value="Corporate">Corporate / Entity</option>
-                    <option value="NRI">NRI (Non-Resident Indian)</option>
+                    {ownershipTypeOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {formData.ownershipType &&
+                      !ownershipTypeOptions.some(
+                        (opt) => opt.value === formData.ownershipType,
+                      ) && (
+                        <option value={formData.ownershipType}>
+                          {formData.ownershipType}
+                        </option>
+                      )}
                   </select>
                 </div>
 

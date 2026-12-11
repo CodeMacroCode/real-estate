@@ -1,8 +1,9 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getServerAuthContext } from "@/lib/auth/session";
-import { hasPermission } from "@/policies/permissionPolicy";
+import { hasPermission, isAgencyAdminRole, getAgencyAdminId } from "@/policies/permissionPolicy";
 import { getSsrOwners } from "@/services/ownerService";
+import { getSsrMasterOptions } from "@/services/masterService";
 import { OwnersClient } from "./OwnersClient";
 
 export const dynamic = "force-dynamic";
@@ -30,22 +31,33 @@ export default async function OwnersPage({
   const limit = parseInt(params.limit || "20", 10);
   const deleted = params.deleted === "true";
 
+  const isAdmin = isAgencyAdminRole(roleSlug);
+  const effectiveUserId = getAgencyAdminId(authContext.user, roleSlug) || authContext.user._id;
+
   // SSR Data Preload: Direct MongoDB execution with Multi-Tenant Scoping
-  const { owners, pagination } = await getSsrOwners({
-    userId: authContext.user._id,
-    roleSlug,
-    search,
-    ownershipType,
-    page,
-    limit,
-    deleted,
-  });
+  const [{ owners, pagination }, masterOwnershipTypes] = await Promise.all([
+    getSsrOwners({
+      userId: authContext.user._id,
+      roleSlug,
+      search,
+      ownershipType,
+      page,
+      limit,
+      deleted,
+    }),
+    getSsrMasterOptions({
+      userId: effectiveUserId,
+      roleSlug: isAdmin ? "admin" : roleSlug,
+      category: "ownership_types",
+    }),
+  ]);
 
   return (
     <div className="space-y-6">
       <OwnersClient
         initialOwners={JSON.parse(JSON.stringify(owners))}
         pagination={pagination}
+        masterOwnershipTypes={JSON.parse(JSON.stringify(masterOwnershipTypes))}
         currentUser={JSON.parse(JSON.stringify(authContext.user))}
         roleSlug={roleSlug}
       />

@@ -108,6 +108,14 @@ export const DEFAULT_MASTER_OPTIONS = [
   { category: "locations", label: "Delhi NCR", value: "delhi_ncr", displayOrder: 3 },
   { category: "locations", label: "Hyderabad", value: "hyderabad", displayOrder: 4 },
   { category: "locations", label: "Pune", value: "pune", displayOrder: 5 },
+
+  // ----------------------------------------------------
+  // 9. OWNERSHIP TYPES
+  // ----------------------------------------------------
+  { category: "ownership_types", label: "Individual", value: "Individual", displayOrder: 1 },
+  { category: "ownership_types", label: "Joint Ownership", value: "Joint", displayOrder: 2 },
+  { category: "ownership_types", label: "Corporate / Entity", value: "Corporate", displayOrder: 3 },
+  { category: "ownership_types", label: "NRI (Non-Resident Indian)", value: "NRI", displayOrder: 4 },
 ];
 
 export async function seedGlobalMasterDefaults() {

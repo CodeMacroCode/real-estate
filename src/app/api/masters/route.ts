@@ -20,6 +20,7 @@ const VALID_CATEGORIES: MasterCategory[] = [
   "locations",
   "amenities",
   "furnishing_options",
+  "ownership_types",
 ];
 
 /**
@@ -148,11 +149,12 @@ export async function POST(req: NextRequest) {
     let targetAdminId: mongoose.Types.ObjectId | null = null;
     let isSystemDefault = false;
 
-    if (isSuperAdmin && body.isGlobalDefault === true) {
+    if (isSuperAdmin && body.adminId && body.isGlobalDefault !== true) {
+      targetAdminId = new mongoose.Types.ObjectId(body.adminId);
+    } else if (isSuperAdmin) {
+      // Super Admin creates Global Default options unless targeting a specific Admin
       targetAdminId = null;
       isSystemDefault = true;
-    } else if (isSuperAdmin && body.adminId) {
-      targetAdminId = new mongoose.Types.ObjectId(body.adminId);
     } else {
       // Admin creating for own org
       targetAdminId = new mongoose.Types.ObjectId(authContext.user._id);
