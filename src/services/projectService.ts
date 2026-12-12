@@ -23,6 +23,7 @@ export interface SsrProjectItem {
   };
   reraNumber?: string;
   carpetArea?: number;
+  areaDescription?: string;
   pricingMode?: "overall" | "per_sqft";
   price?: number;
   pricePerUnitArea?: number;
@@ -210,6 +211,7 @@ export async function getSsrProjects({
     location: doc.location || { address: "", city: "" },
     reraNumber: doc.reraNumber || "",
     carpetArea: doc.carpetArea,
+    areaDescription: typeof doc.areaDescription === "string" ? doc.areaDescription : "",
     pricingMode: doc.pricingMode === "per_sqft" ? "per_sqft" : "overall",
     price: doc.price,
     pricePerUnitArea: doc.pricePerUnitArea,

@@ -203,6 +203,14 @@ export function PropertyCard({
                 <span className="font-bold text-ink text-xs mt-0.5 block truncate">
                   {areaText}
                 </span>
+                {property.areaDetails?.areaDescription && (
+                  <span
+                    className="text-[10px] text-muted-ink mt-0.5 block truncate"
+                    title={property.areaDetails.areaDescription}
+                  >
+                    {property.areaDetails.areaDescription}
+                  </span>
+                )}
               </div>
             </div>
           ) : (
@@ -230,6 +238,14 @@ export function PropertyCard({
                 <span className="font-bold text-ink text-xs mt-0.5 block truncate">
                   {areaText}
                 </span>
+                {property.areaDetails?.areaDescription && (
+                  <span
+                    className="text-[10px] text-muted-ink mt-0.5 block truncate"
+                    title={property.areaDetails.areaDescription}
+                  >
+                    {property.areaDetails.areaDescription}
+                  </span>
+                )}
               </div>
             </div>
           )}

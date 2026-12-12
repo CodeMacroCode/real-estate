@@ -884,6 +884,7 @@ export function PropertiesClient({
               ? { plotArea: Number(formData.carpetArea) }
               : {}),
             areaUnit: formData.areaUnit,
+            areaDescription: formData.areaDescription?.trim() || "",
           },
           ...(hideResidentialSpecs
             ? { amenities: [] }
@@ -1081,6 +1082,7 @@ export function PropertiesClient({
               ? { plotArea: Number(formData.carpetArea) }
               : {}),
             areaUnit: formData.areaUnit,
+            areaDescription: formData.areaDescription?.trim() || "",
           },
           ...(hideResidentialSpecs
             ? { amenities: [] }
@@ -1520,6 +1522,27 @@ export function PropertiesClient({
                           {p.areaDetails?.areaUnit}
                         </span>
                       </div>
+                      {p.areaDetails?.areaDescription && (
+                        <div className="mt-1">
+                          <p
+                            className={`text-[11px] text-slate-500 whitespace-pre-wrap break-words ${
+                              expandedTextCells[`${p._id}:areaDesc`] ? "" : "line-clamp-2"
+                            }`}
+                            title={p.areaDetails.areaDescription}
+                          >
+                            {p.areaDetails.areaDescription}
+                          </p>
+                          {p.areaDetails.areaDescription.length > 45 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTextCell(`${p._id}:areaDesc`)}
+                              className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                            >
+                              {expandedTextCells[`${p._id}:areaDesc`] ? "Show less" : "See more"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <div className="font-medium text-slate-800">
@@ -2911,6 +2934,24 @@ export function PropertiesClient({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Area Description (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.areaDescription}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            areaDescription: e.target.value,
+                          })
+                        }
+                        placeholder="e.g. 600 sq.ft shop + 400 sq.ft front area"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
                     {formData.transactionType === "Sale" &&
                       effectiveMode === "per_sqft" && (
                         <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
@@ -3795,6 +3836,24 @@ export function PropertiesClient({
                           className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Area Description (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.areaDescription}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            areaDescription: e.target.value,
+                          })
+                        }
+                        placeholder="e.g. 600 sq.ft shop + 400 sq.ft front area"
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
                     </div>
 
                     {formData.transactionType === "Sale" &&

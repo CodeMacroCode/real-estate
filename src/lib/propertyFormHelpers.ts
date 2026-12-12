@@ -34,6 +34,7 @@ export interface PropertyFormValues {
   monthlyRent: number;
   carpetArea: number;
   areaUnit: string;
+  areaDescription: string;
   bedrooms: number;
   bathrooms: number;
   furnishing: string;
@@ -65,6 +66,7 @@ export const DEFAULT_PROPERTY_FORM_DATA: PropertyFormValues = {
   monthlyRent: 0,
   carpetArea: 0,
   areaUnit: "Sq. Ft.",
+  areaDescription: "",
   bedrooms: 3,
   bathrooms: 2,
   furnishing: "Unfurnished",
@@ -501,6 +503,10 @@ export function extractPropertyFormState(
     monthlyRent: toFiniteNumber(raw.pricing?.monthlyRent, 0),
     carpetArea: toFiniteNumber(raw.areaDetails?.carpetArea, 0),
     areaUnit: raw.areaDetails?.areaUnit || "Sq. Ft.",
+    areaDescription:
+      typeof raw.areaDetails?.areaDescription === "string"
+        ? raw.areaDetails.areaDescription
+        : "",
     bedrooms: toFiniteNumber(rawBedrooms, 0),
     bathrooms: toFiniteNumber(rawBathrooms, 0),
     furnishing: resolveMatchingSelectValue(

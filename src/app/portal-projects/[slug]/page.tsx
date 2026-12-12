@@ -358,6 +358,20 @@ export default async function PublicProjectDetailPage({
                   <span className="font-serif text-2xl sm:text-3xl font-bold text-paper mt-0.5 block">
                     {project.carpetArea.toLocaleString()} Sq.Ft
                   </span>
+                  {project.areaDescription && (
+                    <span className="text-xs text-paper/80 mt-1 block">
+                      {project.areaDescription}
+                    </span>
+                  )}
+                </div>
+              ) : project.areaDescription ? (
+                <div className="px-6 py-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/20 min-w-[170px]">
+                  <span className="text-[10px] uppercase tracking-widest text-paper/70 block font-semibold">
+                    Area Description
+                  </span>
+                  <span className="text-sm font-semibold text-paper mt-1 block">
+                    {project.areaDescription}
+                  </span>
                 </div>
               ) : (
                 <div className="px-6 py-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/20 min-w-[170px]">
@@ -438,6 +452,16 @@ export default async function PublicProjectDetailPage({
                 <p className="mt-4 text-sm sm:text-base text-body-muted leading-relaxed whitespace-pre-line">
                   {project.description}
                 </p>
+              )}
+              {project.areaDescription && (
+                <div className="mt-6 bg-card-white border border-line rounded-xl p-5 text-left shadow-xs">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-brass block">
+                    Area Description
+                  </span>
+                  <p className="mt-1.5 text-sm sm:text-base font-medium text-ink leading-relaxed whitespace-pre-wrap break-words">
+                    {project.areaDescription}
+                  </p>
+                </div>
               )}
             </div>
 

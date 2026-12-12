@@ -130,6 +130,7 @@ export async function PATCH(
     if (body.constructionStatus) updateFields.constructionStatus = body.constructionStatus;
     if (body.reraNumber !== undefined) updateFields.reraNumber = body.reraNumber;
     if (body.carpetArea !== undefined) updateFields.carpetArea = body.carpetArea ? Number(body.carpetArea) : undefined;
+    if (typeof body.areaDescription === "string") updateFields.areaDescription = body.areaDescription.trim();
     if (body.pricingMode !== undefined) {
       updateFields.pricingMode = body.pricingMode === "per_sqft" ? "per_sqft" : "overall";
     }

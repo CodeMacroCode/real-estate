@@ -48,6 +48,7 @@ export interface SanitizedPublicProperty {
     superBuiltUpArea?: number;
     plotArea?: number;
     areaUnit: string;
+    areaDescription?: string;
   };
   location: {
     address: string;
@@ -167,6 +168,7 @@ export interface SanitizedPublicProject {
   totalUnits: number;
   availableUnits: number;
   carpetArea?: number;
+  areaDescription?: string;
   pricingMode?: "overall" | "per_sqft";
   price?: number;
   pricePerUnitArea?: number;
@@ -240,6 +242,7 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
       superBuiltUpArea: property.areaDetails?.superBuiltUpArea,
       plotArea: property.areaDetails?.plotArea,
       areaUnit: property.areaDetails?.areaUnit || "Sq. Ft.",
+      areaDescription: typeof property.areaDetails?.areaDescription === "string" ? property.areaDetails.areaDescription : "",
     },
     location: {
       address: property.location?.address || "",
@@ -437,6 +440,7 @@ export function sanitizePublicProject(doc: any): SanitizedPublicProject {
     totalUnits: project.totalUnits || 0,
     availableUnits: project.availableUnits || 0,
     carpetArea: project.carpetArea ? Number(project.carpetArea) : undefined,
+    areaDescription: typeof project.areaDescription === "string" ? project.areaDescription : "",
     pricingMode: project.pricingMode === "per_sqft" ? "per_sqft" : "overall",
     price: project.price ? Number(project.price) : undefined,
     pricePerUnitArea: project.pricePerUnitArea

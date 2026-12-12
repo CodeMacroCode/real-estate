@@ -81,9 +81,15 @@ export function PropertyOverviewSpecs({
     },
   ].filter((s) => Boolean(s.value));
 
+  const useThreeColLg = specs.length > 0 && specs.length % 4 !== 0 && specs.length % 3 === 0;
+
   return (
-    <div className="border border-line bg-card-white">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 divide-x divide-y divide-line">
+    <div className="border border-line bg-line overflow-hidden">
+      <div
+        className={`grid grid-cols-2 sm:grid-cols-3 ${
+          useThreeColLg ? "lg:grid-cols-3" : "lg:grid-cols-4"
+        } gap-px bg-line`}
+      >
         {specs.map((item: any, idx) => (
           <div key={idx} className="p-3.5 bg-card-white">
             <span className="text-[10px] uppercase font-bold tracking-wider text-muted-ink block">

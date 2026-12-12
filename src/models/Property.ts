@@ -62,6 +62,7 @@ export interface IPropertyDocument extends Document {
     superBuiltUpArea?: number;
     plotArea?: number;
     areaUnit: string; // "Sq. Ft.", "Sq. M.", "Acre", "Guntha", etc.
+    areaDescription?: string;
     frontage?: number;
     depth?: number;
     dimensions?: string;
@@ -273,6 +274,7 @@ const PropertySchema = new Schema<IPropertyDocument>(
       superBuiltUpArea: { type: Number },
       plotArea: { type: Number },
       areaUnit: { type: String, default: "Sq. Ft." },
+      areaDescription: { type: String, trim: true, default: "" },
       frontage: { type: Number },
       depth: { type: Number },
       dimensions: { type: String },

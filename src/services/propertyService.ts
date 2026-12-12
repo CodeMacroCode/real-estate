@@ -41,6 +41,7 @@ export interface SsrPropertyItem {
     builtUpArea?: number;
     plotArea?: number;
     areaUnit: string;
+    areaDescription?: string;
   };
   location: {
     city: string;

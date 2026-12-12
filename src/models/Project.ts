@@ -24,6 +24,7 @@ export interface IProjectDocument extends Document {
   launchDate?: Date;
   possessionDate?: Date;
   carpetArea?: number;
+  areaDescription?: string;
   pricingMode?: "overall" | "per_sqft";
   price?: number;
   pricePerUnitArea?: number;
@@ -104,6 +105,7 @@ const ProjectSchema = new Schema<IProjectDocument>(
     launchDate: { type: Date },
     possessionDate: { type: Date },
     carpetArea: { type: Number },
+    areaDescription: { type: String, trim: true, default: "" },
     pricingMode: {
       type: String,
       enum: ["overall", "per_sqft"],

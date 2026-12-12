@@ -349,18 +349,16 @@ export default async function PublicPropertyDetailPage({
                 />
               </div>
 
-              {/* Overview Details */}
-              <div className="bg-card-white border border-line p-6 space-y-3">
-                <span className="text-xs font-bold uppercase tracking-[0.14em] text-brass block">
-                  02 &mdash; Editorial Summary
-                </span>
-                <h3 className="font-serif text-lg font-bold text-ink-green">
-                  Property Dossier &amp; Status
-                </h3>
-                <div className="text-xs sm:text-sm text-body-muted leading-relaxed">
-                  Verified {property.propertyCategory} {property.propertyType} located in {property.location.city}. Ready for immediate documentation inspection and title vetting.
+              {property.areaDetails?.areaDescription && (
+                <div className="bg-card-white border border-line p-6 space-y-2">
+                  <span className="text-xs font-bold uppercase tracking-[0.14em] text-brass block">
+                    Area Description
+                  </span>
+                  <p className="text-sm sm:text-base font-medium text-ink leading-relaxed whitespace-pre-wrap break-words">
+                    {property.areaDetails.areaDescription}
+                  </p>
                 </div>
-              </div>
+              )}
 
               {(() => {
                 const socialUrls = normalizeSocialMediaUrls(

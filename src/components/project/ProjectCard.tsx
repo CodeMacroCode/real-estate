@@ -156,6 +156,15 @@ export function ProjectCard({
             </div>
           </div>
 
+          {project.areaDescription && (
+            <p
+              className="mt-1.5 text-[11px] text-muted-ink truncate"
+              title={project.areaDescription}
+            >
+              <span className="font-semibold text-ink">Area:</span> {project.areaDescription}
+            </p>
+          )}
+
           {/* Admin Agency Contact Details */}
           {(project.agency?.agencyName || project.agency?.phone || project.agency?.email) && (
             <div className="mt-2.5 pt-2 border-t border-line/60 flex items-center justify-between gap-2 text-[11px] text-muted-ink">

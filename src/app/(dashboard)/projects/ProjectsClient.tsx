@@ -230,6 +230,7 @@ export function ProjectsClient({
     aboutUs: "",
     reraNumber: "",
     carpetArea: "",
+    areaDescription: "",
     pricingMode: "overall" as "overall" | "per_sqft",
     price: "",
     pricePerUnitArea: "",
@@ -263,6 +264,7 @@ export function ProjectsClient({
     aboutUs: "",
     reraNumber: "",
     carpetArea: "",
+    areaDescription: "",
     pricingMode: "overall" as "overall" | "per_sqft",
     price: "",
     pricePerUnitArea: "",
@@ -504,6 +506,7 @@ export function ProjectsClient({
       ),
       reraNumber: p.reraNumber || "",
       carpetArea: (p as any).carpetArea ? String((p as any).carpetArea) : "",
+      areaDescription: typeof p.areaDescription === "string" ? p.areaDescription : "",
       pricingMode: isPlotPropertyType(p.projectType)
         ? "per_sqft"
         : (p as any).pricingMode === "per_sqft"
@@ -623,6 +626,7 @@ export function ProjectsClient({
           constructionStatus: editFormData.constructionStatus,
           reraNumber: editFormData.reraNumber,
           carpetArea: editFormData.carpetArea ? Number(editFormData.carpetArea) : undefined,
+          areaDescription: editFormData.areaDescription?.trim() || "",
           pricingMode: isPlotPropertyType(editFormData.projectType)
             ? "per_sqft"
             : editFormData.pricingMode,
@@ -778,6 +782,7 @@ export function ProjectsClient({
         body: JSON.stringify({
           ...formData,
           carpetArea: formData.carpetArea ? Number(formData.carpetArea) : undefined,
+          areaDescription: formData.areaDescription?.trim() || "",
           pricingMode: isPlotPropertyType(formData.projectType)
             ? "per_sqft"
             : formData.pricingMode,
@@ -846,6 +851,7 @@ export function ProjectsClient({
         aboutUs: "",
         reraNumber: "",
         carpetArea: "",
+        areaDescription: "",
         pricingMode: "overall",
         price: "",
         pricePerUnitArea: "",
@@ -1160,13 +1166,34 @@ export function ProjectsClient({
                     <div className="font-medium text-slate-800">{p.projectType}</div>
                     <div className="text-[10px] text-slate-400">{p.constructionStatus}</div>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell className="min-w-[140px] max-w-[200px]">
                     {p.carpetArea ? (
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-semibold text-slate-800 whitespace-nowrap">
                         {p.carpetArea.toLocaleString()} <span className="text-[11px] font-normal text-slate-500">Sq. Ft.</span>
                       </span>
                     ) : (
                       <span className="text-slate-400">—</span>
+                    )}
+                    {p.areaDescription && (
+                      <div className="mt-1">
+                        <p
+                          className={`text-[11px] text-slate-500 whitespace-pre-wrap break-words ${
+                            expandedTextCells[`${p._id}:areaDesc`] ? "" : "line-clamp-2"
+                          }`}
+                          title={p.areaDescription}
+                        >
+                          {p.areaDescription}
+                        </p>
+                        {p.areaDescription.length > 45 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleTextCell(`${p._id}:areaDesc`)}
+                            className="mt-0.5 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                          >
+                            {expandedTextCells[`${p._id}:areaDesc`] ? "Show less" : "See more"}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </TableCell>
                   <TableCell className="min-w-[150px] max-w-[200px]">
@@ -1972,6 +1999,21 @@ export function ProjectsClient({
                         />
                       </div>
                     </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Area Description (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 600 sq.ft shop + 400 sq.ft front area"
+                        value={formData.areaDescription}
+                        onChange={(e) =>
+                          setFormData({ ...formData, areaDescription: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
                   </>
                 );
               })()}
@@ -2737,6 +2779,24 @@ export function ProjectsClient({
                           className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Area Description (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 600 sq.ft shop + 400 sq.ft front area"
+                        value={editFormData.areaDescription}
+                        onChange={(e) =>
+                          setEditFormData({
+                            ...editFormData,
+                            areaDescription: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
                     </div>
                   </>
                 );
