@@ -85,14 +85,15 @@ export default async function PublicPropertiesPage({
       ? await resolveAdminByHostOrSlug(resolvedSearchParams.adminId)
       : null;
 
+    const tenantFromHost =
+      !tenantFromQuery && rawHost
+        ? await resolveAdminByHostOrSlug(rawHost)
+        : null;
+
+    agencyBranding = tenantFromQuery || tenantFromHost || null;
+
     targetAdminId =
-      tenantFromQuery?.adminId || resolvedSearchParams.adminId || undefined;
-
-    if (!targetAdminId) {
-      notFound();
-    }
-
-    agencyBranding = tenantFromQuery || null;
+      agencyBranding?.adminId || resolvedSearchParams.adminId || undefined;
 
     if (
       !resolvedSearchParams.agency &&
