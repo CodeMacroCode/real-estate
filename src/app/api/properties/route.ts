@@ -1,3 +1,4 @@
+import { buildUrlSafeSlug } from "@/lib/slug";
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
@@ -260,7 +261,7 @@ export async function POST(req: NextRequest) {
         publishedAt: finalPublish ? new Date() : undefined,
         unpublishReason: finalUnpublishReason,
         seo: {
-          slug: title.toLowerCase().replace(/[\s-]+/g, "_").slice(0, 60),
+          slug: buildUrlSafeSlug(title).slice(0, 60),
         },
       },
       createdById: new mongoose.Types.ObjectId(authContext.user._id),

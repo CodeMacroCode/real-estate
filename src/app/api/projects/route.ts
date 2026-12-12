@@ -1,3 +1,4 @@
+import { buildUrlSafeSlug } from "@/lib/slug";
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { getAuthenticatedContext } from "@/lib/auth/session";
@@ -204,7 +205,7 @@ export async function POST(req: NextRequest) {
       soldUnits: 0,
       isPublishedOnWebsite: Boolean(isPublishedOnWebsite),
       featuredOnWebsite: Boolean(featuredOnWebsite),
-      seo: seo || { slug: name.toLowerCase().replace(/[\s-]+/g, "_") },
+      seo: seo || { slug: buildUrlSafeSlug(name) },
       createdById: new mongoose.Types.ObjectId(authContext.user._id),
     });
 

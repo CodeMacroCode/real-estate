@@ -596,6 +596,25 @@ export async function getPublicProperties(
 }
 
 /**
+ * Next.js 16 passes dynamic route params to page components URL-encoded
+ * (e.g. "a,b" arrives as "a%2Cb"), while generateMetadata receives them
+ * decoded. Match both the raw and the decoded value so slugs containing
+ * special characters resolve, without changing behaviour for plain slugs.
+ */
+function slugLookupCandidates(slugOrId: string): string[] {
+  const candidates = [slugOrId];
+  try {
+    const decoded = decodeURIComponent(slugOrId);
+    if (decoded !== slugOrId) {
+      candidates.push(decoded);
+    }
+  } catch {
+    // Malformed percent-encoding: fall back to the raw value only.
+  }
+  return candidates;
+}
+
+/**
  * SSR Service: Retrieves a single sanitized public property by URL slug or ID.
  */
 export async function getPublicPropertyBySlug(
@@ -604,10 +623,14 @@ export async function getPublicPropertyBySlug(
 ) {
   await connectToDatabase();
 
+  const candidates = slugLookupCandidates(slugOrId);
   const query: FilterQuery<IPropertyDocument> = {
     "publishing.publishOnWebsite": true,
     status: "Available",
-    $or: [{ "publishing.seo.slug": slugOrId }, { propertyId: slugOrId }],
+    $or: [
+      { "publishing.seo.slug": { $in: candidates } },
+      { propertyId: { $in: candidates } },
+    ],
   };
 
   if (/^[0-9a-fA-F]{24}$/.test(slugOrId) && query.$or) {
@@ -738,9 +761,13 @@ export async function getPublicProjectBySlug(
   await connectToDatabase();
   await import("@/models/User");
 
+  const candidates = slugLookupCandidates(slugOrId);
   const query: FilterQuery<IProjectDocument> = {
     isPublishedOnWebsite: true,
-    $or: [{ "seo.slug": slugOrId }, { projectId: slugOrId }],
+    $or: [
+      { "seo.slug": { $in: candidates } },
+      { projectId: { $in: candidates } },
+    ],
   };
 
   if (/^[0-9a-fA-F]{24}$/.test(slugOrId) && query.$or) {
