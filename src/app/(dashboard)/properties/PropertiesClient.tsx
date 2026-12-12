@@ -541,6 +541,20 @@ export function PropertiesClient({
             placeholder="Search / Select Furnishing..."
             options={furnishingSelectOptions}
           />
+          <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={formData.showFurnishingOnWebsite}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  showFurnishingOnWebsite: e.target.checked,
+                })
+              }
+              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span>Show on Website</span>
+          </label>
         </div>
 
         <div>
@@ -559,6 +573,20 @@ export function PropertiesClient({
             }
             className={`w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 ${focusRingClass} bg-white`}
           />
+          <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={formData.showBedroomsOnWebsite}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  showBedroomsOnWebsite: e.target.checked,
+                })
+              }
+              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span>Show on Website</span>
+          </label>
         </div>
 
         <div>
@@ -577,6 +605,20 @@ export function PropertiesClient({
             }
             className={`w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 ${focusRingClass} bg-white`}
           />
+          <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={formData.showBathroomsOnWebsite}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  showBathroomsOnWebsite: e.target.checked,
+                })
+              }
+              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span>Show on Website</span>
+          </label>
         </div>
 
         <div className="col-span-3">
@@ -893,6 +935,9 @@ export function PropertiesClient({
                   bedrooms: Number(formData.bedrooms),
                   bathrooms: Number(formData.bathrooms),
                   furnishing: formData.furnishing,
+                  showFurnishingOnWebsite: formData.showFurnishingOnWebsite,
+                  showBedroomsOnWebsite: formData.showBedroomsOnWebsite,
+                  showBathroomsOnWebsite: formData.showBathroomsOnWebsite,
                 },
                 amenities: formData.amenities,
               }),
@@ -1091,6 +1136,9 @@ export function PropertiesClient({
                   bedrooms: Number(formData.bedrooms),
                   bathrooms: Number(formData.bathrooms),
                   furnishing: formData.furnishing,
+                  showFurnishingOnWebsite: formData.showFurnishingOnWebsite,
+                  showBedroomsOnWebsite: formData.showBedroomsOnWebsite,
+                  showBathroomsOnWebsite: formData.showBathroomsOnWebsite,
                 },
                 amenities: formData.amenities,
               }),
@@ -1435,6 +1483,9 @@ export function PropertiesClient({
               <TableHead className="min-w-[160px]">
                 About Us
               </TableHead>
+              <TableHead className="min-w-[170px]">
+                Specs (Website)
+              </TableHead>
               <TableHead className="text-center whitespace-nowrap">
                 Status
               </TableHead>
@@ -1451,7 +1502,7 @@ export function PropertiesClient({
             {initialProperties.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={12}
+                  colSpan={13}
                   className="h-32 text-center text-xs text-slate-400"
                 >
                   No properties found in inventory.
@@ -1627,6 +1678,56 @@ export function PropertiesClient({
                         </div>
                       ) : (
                         <span className="text-[11px] text-slate-300">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-[170px]">
+                      {shouldHideResidentialSpecsSection(p.propertyType) ? (
+                        <span className="text-[11px] text-slate-300">—</span>
+                      ) : (
+                        <div className="space-y-1 text-[10px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-600 truncate">
+                              {p.furnishing || "Unfurnished"}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-semibold ${
+                                p.showFurnishingOnWebsite !== false
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {p.showFurnishingOnWebsite !== false ? "Show" : "Hide"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-600">
+                              {p.bedrooms || 0} BHK
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-semibold ${
+                                p.showBedroomsOnWebsite !== false
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {p.showBedroomsOnWebsite !== false ? "Show" : "Hide"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-600">
+                              {p.bathrooms || 0} Baths
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-semibold ${
+                                p.showBathroomsOnWebsite !== false
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {p.showBathroomsOnWebsite !== false ? "Show" : "Hide"}
+                            </span>
+                          </div>
+                        </div>
                       )}
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">

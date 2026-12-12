@@ -213,42 +213,65 @@ export function PropertyCard({
                 )}
               </div>
             </div>
-          ) : (
-            <div className="mt-3 grid grid-cols-3 border border-line text-center text-xs divide-x divide-line bg-paper/60">
-              <div className="py-2 px-1">
-                <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
-                  Bedrooms
-                </span>
-                <span className="font-bold text-ink text-xs mt-0.5 block">
-                  {property.residentialSpecs?.bedrooms ? `${property.residentialSpecs.bedrooms} BHK` : "N/A"}
-                </span>
-              </div>
-              <div className="py-2 px-1">
-                <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
-                  Bath
-                </span>
-                <span className="font-bold text-ink text-xs mt-0.5 block">
-                  {property.residentialSpecs?.bathrooms ? `${property.residentialSpecs.bathrooms} Baths` : "1+"}
-                </span>
-              </div>
-              <div className="py-2 px-1">
-                <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
-                  Area
-                </span>
-                <span className="font-bold text-ink text-xs mt-0.5 block truncate">
-                  {areaText}
-                </span>
-                {property.areaDetails?.areaDescription && (
-                  <span
-                    className="text-[10px] text-muted-ink mt-0.5 block truncate"
-                    title={property.areaDetails.areaDescription}
-                  >
-                    {property.areaDetails.areaDescription}
-                  </span>
+          ) : (() => {
+            const showBedrooms =
+              property.residentialSpecs?.showBedroomsOnWebsite !== false;
+            const showBathrooms =
+              property.residentialSpecs?.showBathroomsOnWebsite !== false;
+            const colCount = 1 + (showBedrooms ? 1 : 0) + (showBathrooms ? 1 : 0);
+            const gridColsClass =
+              colCount === 3
+                ? "grid-cols-3"
+                : colCount === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-1";
+            return (
+              <div
+                className={`mt-3 grid ${gridColsClass} border border-line text-center text-xs divide-x divide-line bg-paper/60`}
+              >
+                {showBedrooms && (
+                  <div className="py-2 px-1">
+                    <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
+                      Bedrooms
+                    </span>
+                    <span className="font-bold text-ink text-xs mt-0.5 block">
+                      {property.residentialSpecs?.bedrooms
+                        ? `${property.residentialSpecs.bedrooms} BHK`
+                        : "N/A"}
+                    </span>
+                  </div>
                 )}
+                {showBathrooms && (
+                  <div className="py-2 px-1">
+                    <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
+                      Bath
+                    </span>
+                    <span className="font-bold text-ink text-xs mt-0.5 block">
+                      {property.residentialSpecs?.bathrooms
+                        ? `${property.residentialSpecs.bathrooms} Baths`
+                        : "1+"}
+                    </span>
+                  </div>
+                )}
+                <div className="py-2 px-1">
+                  <span className="text-[10px] uppercase tracking-wider text-muted-ink block font-semibold">
+                    Area
+                  </span>
+                  <span className="font-bold text-ink text-xs mt-0.5 block truncate">
+                    {areaText}
+                  </span>
+                  {property.areaDetails?.areaDescription && (
+                    <span
+                      className="text-[10px] text-muted-ink mt-0.5 block truncate"
+                      title={property.areaDetails.areaDescription}
+                    >
+                      {property.areaDetails.areaDescription}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Admin Agency Contact Details */}
           {(property.agency?.agencyName || property.agency?.phone || property.agency?.email) && (

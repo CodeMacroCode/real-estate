@@ -71,6 +71,9 @@ export interface SanitizedPublicProperty {
     parking?: string;
     ageOfProperty?: string;
     possessionStatus?: string;
+    showFurnishingOnWebsite?: boolean;
+    showBedroomsOnWebsite?: boolean;
+    showBathroomsOnWebsite?: boolean;
   };
   commercialSpecs?: {
     ceilingHeight?: number;
@@ -266,6 +269,9 @@ export function sanitizePublicProperty(doc: any): SanitizedPublicProperty {
           parking: property.residentialSpecs.parking,
           ageOfProperty: property.residentialSpecs.ageOfProperty,
           possessionStatus: property.residentialSpecs.possessionStatus,
+          showFurnishingOnWebsite: property.residentialSpecs.showFurnishingOnWebsite !== false,
+          showBedroomsOnWebsite: property.residentialSpecs.showBedroomsOnWebsite !== false,
+          showBathroomsOnWebsite: property.residentialSpecs.showBathroomsOnWebsite !== false,
         }
       : undefined,
     commercialSpecs: property.commercialSpecs

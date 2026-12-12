@@ -98,6 +98,9 @@ export interface IPropertyDocument extends Document {
     parking?: string;
     ageOfProperty?: string;
     possessionStatus?: string;
+    showFurnishingOnWebsite?: boolean;
+    showBedroomsOnWebsite?: boolean;
+    showBathroomsOnWebsite?: boolean;
   };
 
   commercialSpecs?: {
@@ -312,6 +315,9 @@ const PropertySchema = new Schema<IPropertyDocument>(
       parking: { type: String },
       ageOfProperty: { type: String },
       possessionStatus: { type: String },
+      showFurnishingOnWebsite: { type: Boolean, default: true },
+      showBedroomsOnWebsite: { type: Boolean, default: true },
+      showBathroomsOnWebsite: { type: Boolean, default: true },
     },
 
     commercialSpecs: {

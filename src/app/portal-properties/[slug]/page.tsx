@@ -331,10 +331,22 @@ export default async function PublicPropertyDetailPage({
                 <PropertyOverviewSpecs
                   carpetArea={property.areaDetails?.carpetArea}
                   areaUnit={property.areaDetails?.areaUnit}
-                  bedrooms={property.residentialSpecs?.bedrooms}
-                  bathrooms={property.residentialSpecs?.bathrooms}
+                  bedrooms={
+                    property.residentialSpecs?.showBedroomsOnWebsite !== false
+                      ? property.residentialSpecs?.bedrooms
+                      : undefined
+                  }
+                  bathrooms={
+                    property.residentialSpecs?.showBathroomsOnWebsite !== false
+                      ? property.residentialSpecs?.bathrooms
+                      : undefined
+                  }
                   balconies={property.residentialSpecs?.balconies}
-                  furnishing={property.residentialSpecs?.furnishing}
+                  furnishing={
+                    property.residentialSpecs?.showFurnishingOnWebsite !== false
+                      ? property.residentialSpecs?.furnishing
+                      : undefined
+                  }
                   facing={property.residentialSpecs?.facing}
                   floorNo={property.residentialSpecs?.floorNumber}
                   totalFloors={property.residentialSpecs?.totalFloors}

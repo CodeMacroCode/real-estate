@@ -38,6 +38,9 @@ export interface PropertyFormValues {
   bedrooms: number;
   bathrooms: number;
   furnishing: string;
+  showFurnishingOnWebsite: boolean;
+  showBedroomsOnWebsite: boolean;
+  showBathroomsOnWebsite: boolean;
   amenities: string[];
   publishOnWebsite: boolean;
 }
@@ -70,6 +73,9 @@ export const DEFAULT_PROPERTY_FORM_DATA: PropertyFormValues = {
   bedrooms: 3,
   bathrooms: 2,
   furnishing: "Unfurnished",
+  showFurnishingOnWebsite: true,
+  showBedroomsOnWebsite: true,
+  showBathroomsOnWebsite: true,
   amenities: [],
   publishOnWebsite: true,
 };
@@ -514,6 +520,12 @@ export function extractPropertyFormState(
       furnishingOptions,
       "Unfurnished",
     ),
+    showFurnishingOnWebsite:
+      raw.residentialSpecs?.showFurnishingOnWebsite !== false,
+    showBedroomsOnWebsite:
+      raw.residentialSpecs?.showBedroomsOnWebsite !== false,
+    showBathroomsOnWebsite:
+      raw.residentialSpecs?.showBathroomsOnWebsite !== false,
     amenities: rawAmenities,
     publishOnWebsite: Boolean(raw.publishing?.publishOnWebsite),
   };

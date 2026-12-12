@@ -81,6 +81,9 @@ export interface SsrPropertyItem {
   furnishing?: string;
   bedrooms?: number;
   bathrooms?: number;
+  showFurnishingOnWebsite?: boolean;
+  showBedroomsOnWebsite?: boolean;
+  showBathroomsOnWebsite?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -309,6 +312,9 @@ export async function getSsrProperties({
     furnishing: doc.residentialSpecs?.furnishing || "Unfurnished",
     bedrooms: doc.residentialSpecs?.bedrooms || 0,
     bathrooms: doc.residentialSpecs?.bathrooms || 0,
+    showFurnishingOnWebsite: doc.residentialSpecs?.showFurnishingOnWebsite !== false,
+    showBedroomsOnWebsite: doc.residentialSpecs?.showBedroomsOnWebsite !== false,
+    showBathroomsOnWebsite: doc.residentialSpecs?.showBathroomsOnWebsite !== false,
     createdAt: doc.createdAt?.toISOString?.() || new Date().toISOString(),
     updatedAt: doc.updatedAt?.toISOString?.() || new Date().toISOString(),
   };
